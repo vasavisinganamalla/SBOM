@@ -396,10 +396,10 @@ function App() {
             if (!busy && event.dataTransfer.files.length === 1) setFile(event.dataTransfer.files[0]);
           }}>
           <div className="upload-file"><label>Project file
-            <input type="file" disabled={busy} accept=".zip,.json,.txt"
+            <input type="file" disabled={busy} accept=".zip,.json,.txt,.yaml,.yml"
               onChange={event => setFile(event.target.files?.[0])} />
           </label>
-          <p className="muted">Choose or drop a project ZIP, npm package-lock.json, pinned requirements.txt, or an SBOM JSON.</p>
+          <p className="muted">Choose or drop a project ZIP, package-lock.json, pnpm-lock.yaml, pinned requirements.txt, or an SBOM JSON.</p>
           {file && <p><strong>Selected:</strong> {file.name}</p>}</div>
           <button className="primary" disabled={busy || !file}>Scan project</button>
           <button type="button" className="icon-button cancel" aria-label="Close scan form" disabled={busy}
