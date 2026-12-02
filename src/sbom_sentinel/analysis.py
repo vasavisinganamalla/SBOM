@@ -78,8 +78,11 @@ def collect_findings(document, directory, health=None, source=None):
         if not isinstance(health_record, dict):
             raise ValueError("Each package health entry must be a JSON object")
         item["package_health"] = health_record
-        if isinstance(health_record.get("evidence"), dict):
-            item["evidence"].append(health_record["evidence"])
+        health_evidence = health_record.get("evidence")
+        if isinstance(health_evidence, dict):
+            item["evidence"].append(health_evidence)
+        elif isinstance(health_evidence, list):
+            item["evidence"].extend(entry for entry in health_evidence if isinstance(entry, dict))
         module = health_record.get("python_import_name")
         references = []
         if row["ecosystem"] == "PyPI" and isinstance(module, str):

@@ -139,11 +139,14 @@ Run these from the repository root. Use `python -m sbom_sentinel --help` to list
 | `python -m sbom_sentinel analyze --offline --repository /path/to/checkout` | Generate a CycloneDX SBOM with Syft and analyze the local checkout. |
 | `python -m sbom_sentinel import-nvd --feed /path/to/feed.json.gz` | Index a downloaded NVD CVE 2.0 payload in the local data directory. Accepts JSON or gzip. |
 | `python -m sbom_sentinel snapshot-health --repository /path/to/package --purl 'pkg:pypi/urllib3@1.24.1'` | Print maintenance metadata from the selected package checkout. Use the revision that corresponds to the SBOM version. |
+| `python -m sbom_sentinel snapshot-registry --purl 'pkg:pypi/urllib3@1.24.1'` | Collect public release metadata. Add `--github owner/name` for archived status and OpenSSF Scorecard data, or `--local-repository` to include Git history. |
 | `python -m sbom_sentinel extract-features --offline --sbom my-sbom.json --project checkout-api` | Print one unlabeled JSONL row per matched finding. |
 | `python -m sbom_sentinel train --labels training.jsonl` | Train an XGBoost ranker from reviewed findings. |
 | `python -m sbom_sentinel evaluate --labels evaluation.jsonl` | Compare a trained model and the baselines on held-out findings. |
 
 For source evidence with an existing SBOM, add `--source /path/to/checkout` to `analyze` or `extract-features`. Save the output of `snapshot-health` to `health.json` and add `--health health.json` to include it. For Python import matching, set `python_import_name` in the package's health entry when the package-to-module mapping is known.
+
+`snapshot-registry` makes explicit requests to public providers. Use package and repository identifiers you intend to share. Save its JSON output and pass it as `--health` or set `SENTINEL_HEALTH` for both the API and worker to reuse it offline. Verify the package-to-repository association before supplying `--github`.
 
 To import NVD data, download a gzip feed from the [NVD CVE data feeds](https://nvd.nist.gov/vuln/data-feeds) and pass its path to `import-nvd`. Use annual feeds for historical coverage. The `sync-data` command refreshes the four OSV, KEV, and EPSS files independently. A failed refresh preserves the previous copy of that feed.
 
@@ -202,6 +205,7 @@ The report includes NDCG, precision and recall at 5 and 10, MAP, MRR, Kendall's 
 | #06 | `feat/06-scan-worker` | Durable scan queue, background worker, and dashboard progress |
 | #07 | `feat/07-report-exports` | Standalone HTML reports and OpenVEX exports |
 | #08 | `feat/08-local-deployment` | Docker Compose, continuous integration, and a browser workflow test |
+| #09 | `feat/09-package-health` | Public release, GitHub, and OpenSSF metadata snapshots |
 
 If you have write access, branch from an up-to-date `main` and push the feature branch:
 

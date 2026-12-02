@@ -24,7 +24,7 @@ The SQLite database keeps completed reports and review history. The dashboard qu
 ## Future engineering
 
 - **Security data.** The optional NVD index fills missing OSV CVSS values and keeps NVD metrics as evidence when OSV supplies a score. Add an OSV index, snapshot checksums, and explicit coverage reports for unsupported version ranges.
-- **Package health.** Local Git snapshots record an immutable revision, observation time, contributor count, and commit activity. Extend coverage with cached GitHub, registry, and OpenSSF data. Document and reproduce the paper's exact method before claiming equivalence.
+- **Package health.** Local Git snapshots retain revision and history signals. Explicit public lookups snapshot registry releases, GitHub archival status, and OpenSSF Scorecard for later offline use. Bulk collection, freshness policies, and reproduction of the paper's exact ranking method remain future work.
 - **Reachability.** Extend Python and JavaScript package import evidence with affected-symbol matching and bounded call graphs. Preserve scope and uncertainty with every result.
 - **Operations.** Add worker lease renewal, browser workflow tests, stronger upload limits, and authentication before supporting shared deployments.
 - **Research.** Collect independent human reviews across projects and dates. Record reviewer agreement and compare the trained model with the baselines on held-out projects. Publish model artifacts and results only after validation.
