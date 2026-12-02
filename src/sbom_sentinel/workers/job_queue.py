@@ -63,3 +63,13 @@ def finish(job, *, report=None, error=None):
         """, ("completed" if report is not None else "failed",
               report["scan_id"] if report is not None else None, error, job["id"]))
         return True
+
+
+def renew(job):
+    now = int(time())
+    with db() as conn:
+        result = conn.execute("""
+            UPDATE jobs SET lease_until=?
+            WHERE id=? AND status='running' AND claim_token=? AND lease_until>?
+        """, (now + LEASE_SECONDS, job["id"], job["token"], now))
+        return result.rowcount == 1

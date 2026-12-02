@@ -1,11 +1,35 @@
 """Process queued scan jobs in a separate local worker."""
 import logging
+from contextlib import contextmanager
+from sqlite3 import OperationalError
+from threading import Event, Thread
 from time import sleep
 
 from ..services.scans import analyze_upload
-from .job_queue import claim, finish
+from .job_queue import LEASE_SECONDS, claim, finish, renew
 
 logger = logging.getLogger(__name__)
+
+
+@contextmanager
+def keep_claim(job):
+    stopped = Event()
+
+    def heartbeat():
+        while not stopped.wait(LEASE_SECONDS / 3):
+            try:
+                if not renew(job):
+                    return
+            except OperationalError:
+                logger.exception("Could not renew scan job %s", job["id"])
+
+    thread = Thread(target=heartbeat, daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        stopped.set()
+        thread.join()
 
 
 def run_once():
@@ -13,7 +37,8 @@ def run_once():
     if job is None:
         return False
     try:
-        report = analyze_upload(job["body"], job["name"], job["ranker"], job["project_id"])
+        with keep_claim(job):
+            report = analyze_upload(job["body"], job["name"], job["ranker"], job["project_id"])
     except (ValueError, ImportError) as error:
         finish(job, error=str(error))
     except Exception:

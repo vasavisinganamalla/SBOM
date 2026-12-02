@@ -19,13 +19,13 @@ flowchart TD
 
 Source records retain snapshot file timestamps and publisher details where provided. The weighted baseline currently uses CVSS, EPSS, KEV, and dependency depth. Its current weights total up to 70 points when all signals are available. KEV-listed findings are always placed first and flagged for immediate investigation. The maintenance rank sum is an engineering comparison method. Python import evidence can support potential reachability when a curated package mapping is supplied. A dependency path alone leaves reachability unknown.
 
-The SQLite database keeps completed reports and review history. The dashboard queues scans and polls their status through the REST API. A separate worker claims jobs for up to 15 minutes. An expired claim can be retried up to three total attempts, and only the current worker can save its report. The direct REST scan endpoint and CLI also support synchronous analysis.
+The SQLite database keeps completed reports and review history. The dashboard queues scans and polls their status through the REST API. A separate worker renews its 15-minute claim while analysis is running. An expired claim can be retried up to three total attempts, and only the current worker can save its report. The direct REST scan endpoint and CLI also support synchronous analysis.
 
 ## Future engineering
 
 - **Security data.** The optional NVD index fills missing OSV CVSS values and keeps NVD metrics as evidence when OSV supplies a score. Add an OSV index, snapshot checksums, and explicit coverage reports for unsupported version ranges.
 - **Package health.** Local Git snapshots retain revision and history signals. Explicit public lookups snapshot registry releases, GitHub archival status, and OpenSSF Scorecard for later offline use. Bulk collection, freshness policies, and reproduction of the paper's exact ranking method remain future work.
 - **Reachability.** Python and JavaScript source analysis can include direct call sites for curated affected symbols. Interprocedural call graphs and runtime verification remain future work. See [static reachability](reachability_methodology.md).
-- **Operations.** Add worker lease renewal, browser workflow tests, stronger upload limits, and authentication before supporting shared deployments.
+- **Operations.** The API enforces a 21 MiB request limit before processing uploads, and individual SBOMs have a 20 MiB limit. Browser tests cover the main local workflow. Authentication and access controls remain necessary for shared deployments.
 - **Research.** Collect independent human reviews across projects and dates. Record reviewer agreement and compare the trained model with the baselines on held-out projects. Publish model artifacts and results only after validation.
 - **Reporting.** HTML exports include evidence sources and the latest review priority. OpenVEX exports preserve uncertainty as `under_investigation`. Add a separate applicability review before exporting stronger VEX claims, and keep a history of ranking policies and source snapshots.

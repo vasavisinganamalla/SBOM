@@ -218,6 +218,7 @@ The report includes NDCG, precision and recall at 5 and 10, MAP, MRR, Kendall's 
 | #09 | `feat/09-package-health` | Public release, GitHub, and OpenSSF metadata snapshots |
 | #10 | `feat/10-research-datasets` | Reviewed dataset validation, temporal splitting, and reproducibility manifest |
 | #11 | `feat/11-symbol-evidence` | Curated Python and JavaScript affected-symbol call sites |
+| #12 | `feat/12-hardening` | Streaming request limits and long-scan lease renewal |
 
 If you have write access, branch from an up-to-date `main` and push the feature branch:
 
