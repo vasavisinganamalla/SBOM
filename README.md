@@ -38,6 +38,13 @@ The API is intended for a trusted local user on loopback. `SENTINEL_DB`, `SENTIN
 
 ## Reviewed ranking experiments
 
+To collect maintenance signals, check out the source revision for the package version listed in your SBOM. The snapshot records the Git revision and observation time. Shallow checkouts leave history-derived metrics unknown.
+
+```sh
+python -m sbom_sentinel snapshot-health --repository /path/to/package --purl 'pkg:pypi/urllib3@1.24.1' > health.json
+python -m sbom_sentinel analyze --offline --sbom data/samples/cyclonedx-python-sample.json --health health.json
+```
+
 Install the optional CPU ML dependencies with `python -m pip install -e '.[ml]'`. Prepare separate training and evaluation JSONL datasets with one human-reviewed finding per row. Required keys are `project_id`, `scan_id`, `finding_id`, `snapshot_date` (YYYY-MM-DD), `label_source` (`human_review`), `priority_label` (0–3), and `features` using the schema in `analysis.py`. Use **Export reviewed labels** to download each finding’s latest review with the features saved at scan time. On macOS, XGBoost requires OpenMP (available as `brew install libomp`). Evaluation requires projects absent from training and snapshot dates later than the final training date.
 
 ```sh

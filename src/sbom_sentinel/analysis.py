@@ -76,6 +76,8 @@ def analyze(document, directory, project="Local project", method="baseline", mod
         item["reachability"] = {"status": "unknown", "confidence": None}
         health_record = (health or {}).get(row["purl"], {})
         item["package_health"] = health_record
+        if isinstance(health_record.get("evidence"), dict):
+            item["evidence"].append(health_record["evidence"])
         module = health_record.get("python_import_name")
         if row["ecosystem"] == "PyPI" and module in imports:
             item["reachability"] = {"status": "potentially_reachable", "confidence": None,
