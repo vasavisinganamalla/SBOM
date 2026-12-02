@@ -13,7 +13,7 @@ def run_once():
     if job is None:
         return False
     try:
-        report = analyze_upload(job["body"], job["name"], job["ranker"])
+        report = analyze_upload(job["body"], job["name"], job["ranker"], job["project_id"])
     except (ValueError, ImportError) as error:
         finish(job, error=str(error))
     except Exception:

@@ -44,3 +44,42 @@ def test_analysis_marks_npm_import_as_potential_evidence(tmp_path):
     }
     sbom_only, = analyze(document, tmp_path)["investigation_queue"]
     assert sbom_only["reachability"]["status"] == "unknown"
+
+
+def test_curated_python_and_javascript_symbols_include_only_direct_calls(tmp_path):
+    from sbom_sentinel.reachability import javascript_calls, python_calls
+
+    (tmp_path / "app.py").write_text(
+        "from sample.parser import parse as parse_input\n"
+        "parse_input()\n"
+        "def inner():\n    parse_input()\n"
+    )
+    (tmp_path / "rebound.py").write_text("from sample.parser import parse\nparse = print\nparse()\n")
+    (tmp_path / "app.js").write_text(
+        "import { parse as parseInput } from '@scope/parser';\n"
+        "import * as namespace from '@scope/parser';\n"
+        "parseInput();\n"
+        "namespace.parse();\n"
+        "function inner() { parseInput(); }\n"
+    )
+    python = python_calls(tmp_path, {"sample.parser.parse"})
+    javascript = javascript_calls(tmp_path, {"@scope/parser#parse"})
+    assert [(site["file"], site["line"]) for site in python["sample.parser.parse"]] == [("app.py", 2)]
+    assert [site["line"] for site in javascript["@scope/parser#parse"]] == [3, 4]
+
+
+def test_advisory_alias_connects_symbol_evidence_to_finding(tmp_path):
+    with ZipFile(tmp_path / "PyPI.zip", "w") as archive:
+        archive.writestr("test.json", json.dumps({
+            "id": "TEST-PYTHON", "aliases": ["CVE-2000-0001"], "affected": [{
+                "package": {"ecosystem": "PyPI", "name": "sample"}, "versions": ["1.0"],
+            }],
+        }))
+    document = {"bomFormat": "CycloneDX", "components": [{"name": "sample", "purl": "pkg:pypi/sample@1.0"}]}
+    health = {"pkg:pypi/sample@1.0": {"advisory_symbols": {"CVE-2000-0001": ["sample.parser.parse"]}}}
+    (tmp_path / "app.py").write_text("from sample.parser import parse\nparse()\n")
+    finding, = analyze(document, tmp_path, health=health, source=tmp_path)["investigation_queue"]
+    assert finding["reachability"]["status"] == "potentially_reachable"
+    assert finding["reachability"]["symbol_evidence"] == [
+        {"file": "app.py", "line": 2, "symbol": "sample.parser.parse", "language": "Python"},
+    ]
