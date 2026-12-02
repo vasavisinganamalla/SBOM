@@ -4,9 +4,9 @@ from collections import defaultdict
 from datetime import date
 from pathlib import Path
 
-from .analysis import rank
+from .analysis import RANKING_VERSIONS, rank
 from .datasets import groups
-from .features import FEATURES, LEGACY_FEATURES, normalize_features
+from .features import FEATURES, FEATURES_V1, LEGACY_FEATURES, normalize_features
 
 
 def matrix(rows, features=FEATURES):
@@ -43,7 +43,7 @@ def load(model):
         raise ValueError("A trained XGBoost model is required")
     booster = Booster()
     booster.load_model(model)
-    if booster.feature_names not in (list(FEATURES), list(LEGACY_FEATURES)):
+    if booster.feature_names not in (list(FEATURES), list(FEATURES_V1), list(LEGACY_FEATURES)):
         raise ValueError("Model features do not match the application schema")
     return booster
 
@@ -102,4 +102,4 @@ def evaluate(labels, model):
         results[method]["kendall_tau_b"] = results[method].get("kendall_tau_b")
         results[method]["kendall_tau_scan_groups"] = len(scores["kendall_tau_b"])
         results[method]["milliseconds_per_scan"] = 1000 * (perf_counter() - started) / len(data)
-    return {"scan_groups": len(data), "metrics": results}
+    return {"scan_groups": len(data), "metrics": results, "ranking_versions": RANKING_VERSIONS}

@@ -17,7 +17,7 @@ flowchart TD
     J --> K[React dashboard, JSON export and human review]
 ```
 
-Source records retain snapshot file timestamps and publisher details where provided. The weighted baseline currently uses CVSS, EPSS, KEV, and dependency depth. Its current weights total up to 70 points when all signals are available. KEV-listed findings are always placed first and flagged for immediate investigation. The maintenance rank sum is an engineering comparison method. Python import evidence can support potential reachability when a curated package mapping is supplied. A dependency path alone leaves reachability unknown.
+Source records retain snapshot file timestamps and publisher details where provided. The weighted baseline has a 100-point maximum and stores its policy version on each scan. KEV-listed findings are always placed first and flagged for immediate investigation. The maintenance rank sum is an engineering comparison method. See the [scoring methodology](scoring_methodology.md) for weights and missing-data handling.
 
 The SQLite database keeps completed reports and review history. The dashboard queues scans and polls their status through the REST API. A separate worker renews its 15-minute claim while analysis is running. An expired claim can be retried up to three total attempts, and only the current worker can save its report. The direct REST scan endpoint and CLI also support synchronous analysis.
 

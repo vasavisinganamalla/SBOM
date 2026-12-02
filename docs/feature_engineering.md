@@ -1,12 +1,12 @@
 # Feature engineering
 
-The CLI and REST API use the same normalization logic in `src/sbom_sentinel/features`. Schema version 1 is recorded on new scans, research exports, and reviewed label exports. Existing scans keep their original feature values. Model inference can load models trained with the original feature set or with schema version 1.
+The CLI and REST API use the same normalization logic in `src/sbom_sentinel/features`. Schema version 2 is recorded on new scans and exports. It adds health risk, remediation difficulty, and two missing-value indicators. Existing scans keep their saved values. Model inference accepts the original feature set and both versioned schemas.
 
 | Group | Inputs |
 | --- | --- |
 | Security | CVSS score, attack vector and complexity, EPSS and percentile, KEV membership, evidence confidence when supplied, and known fixed-version availability |
 | Dependency | Shortest depth, direct dependency flag, and count of shortest paths from the nearest declared application roots |
-| Package health | Contributors, commit and release activity, archived status, lines of code, code per contributor, and Scorecard score |
+| Package health and remediation | Contributors, commit and release activity, archived status, lines of code, code per contributor, Scorecard score, health risk, and curated remediation difficulty |
 | Reachability | Four status indicator columns and confidence when supplied |
 
 `null` represents absent or invalid observations. Zero and false remain observed values. Each numeric or Boolean source field has a corresponding `_missing` indicator. Historical rows lacking reachability status retain null indicator columns. Current scans encode `unknown` as an explicit reachability status. Package import evidence supports potential reachability with the source file and line. Affected-symbol verification requires additional evidence.

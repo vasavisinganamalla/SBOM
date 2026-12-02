@@ -1,7 +1,7 @@
 """Versioned normalization shared by scans and ranking experiments."""
 from math import isfinite
 
-FEATURE_SCHEMA_VERSION = 1
+FEATURE_SCHEMA_VERSION = 2
 LEGACY_FEATURES = (
     "cvss", "epss", "epss_percentile", "known_exploited", "dependency_depth",
     "is_direct_dependency", "fix_available", "contributors", "days_since_last_commit",
@@ -21,17 +21,21 @@ SOURCE_FIELDS = {
                    "dependency_path_count_capped"),
     "health": ("contributors", "days_since_last_commit", "commits_last_90_days",
                "repository_archived", "lines_of_code", "scorecard_score",
-               "days_since_last_release", "releases_last_year"),
+               "days_since_last_release", "releases_last_year", "package_health_risk", "remediation_difficulty"),
 }
-NUMERIC_FEATURES = (*LEGACY_FEATURES, "evidence_confidence", "dependency_path_count",
-                    "dependency_path_count_capped", "days_since_last_release",
-                    "releases_last_year", "code_per_contributor", "reachability_confidence")
-FEATURES = (*NUMERIC_FEATURES, *REACHABILITY_FEATURES, *CVSS_FEATURES,
-            *(f"{name}_missing" for name in NUMERIC_FEATURES))
+NUMERIC_FEATURES_V1 = (*LEGACY_FEATURES, "evidence_confidence", "dependency_path_count",
+                       "dependency_path_count_capped", "days_since_last_release",
+                       "releases_last_year", "code_per_contributor", "reachability_confidence")
+FEATURES_V1 = (*NUMERIC_FEATURES_V1, *REACHABILITY_FEATURES, *CVSS_FEATURES,
+               *(f"{name}_missing" for name in NUMERIC_FEATURES_V1))
+POLICY_FEATURES = ("package_health_risk", "remediation_difficulty")
+NUMERIC_FEATURES = (*NUMERIC_FEATURES_V1, *POLICY_FEATURES)
+FEATURES = (*FEATURES_V1, *POLICY_FEATURES, *(f"{name}_missing" for name in POLICY_FEATURES))
 FLAGS = {"known_exploited", "is_direct_dependency", "fix_available",
          "repository_archived", "dependency_path_count_capped"}
 BOUNDED = {"cvss": 10, "epss": 1, "epss_percentile": 1, "scorecard_score": 10,
-           "evidence_confidence": 1, "reachability_confidence": 1}
+           "evidence_confidence": 1, "reachability_confidence": 1,
+           "package_health_risk": 1, "remediation_difficulty": 1}
 
 
 def normalize_feature(name, value):
@@ -47,8 +51,17 @@ def normalize_features(values):
     row = {name: normalize_feature(name, values.get(name)) for name in NUMERIC_FEATURES}
     row.update((name, normalize_feature(name, values.get(name))) for name in REACHABILITY_FEATURES)
     row.update((name, normalize_feature(name, values.get(name))) for name in CVSS_FEATURES)
+    if row["package_health_risk"] is None:
+        observed = []
+        if row["repository_archived"] is True:
+            observed.append(1.0)
+        if row["scorecard_score"] is not None:
+            observed.append(1 - row["scorecard_score"] / 10)
+        if row["days_since_last_commit"] is not None:
+            observed.append(min(1, row["days_since_last_commit"] / 365))
+        row["package_health_risk"] = max(observed, default=None)
     row.update((f"{name}_missing", row[name] is None) for name in NUMERIC_FEATURES)
-    return row
+    return {name: row[name] for name in FEATURES}
 
 
 def build_features(finding):
