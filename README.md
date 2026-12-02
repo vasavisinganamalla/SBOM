@@ -74,9 +74,11 @@ pnpm dev
 2. Choose **New project**, enter a name, and upload the [sample SBOM](data/samples/cyclonedx-python-sample.json) or your own CycloneDX or SPDX JSON file.
 3. Choose **Weighted baseline** and click **Run offline scan**.
 4. Select a finding to see its advisory evidence, dependency path, and ranking explanation. Open **Dependency graph** or **SBOM inventory** to explore the scan.
-5. Use **Export JSON** or **Export CSV** to save the report. Use **Human review** and **Export reviewed labels** if you are preparing a research dataset.
+5. Use **Export JSON**, **Export CSV**, or **Export HTML** to save the report. Scans with findings also support **Export OpenVEX**. Use **Human review** and **Export reviewed labels** if you are preparing a research dataset.
 
 The [interactive API reference](http://127.0.0.1:8000/docs) and [health endpoint](http://127.0.0.1:8000/api/v1/health) are available while the backend is running.
+
+OpenVEX exports mark application impact as `under_investigation` and include the matching dependency PURLs. The dashboard uses a scan-scoped product identifier. API clients can supply a versioned application PURL as `product_purl` on `GET /api/v1/scans/{scan_id}/reports?format=vex`.
 
 ## How it works
 
@@ -187,6 +189,7 @@ The report includes NDCG, precision and recall at 5 and 10, MAP, MRR, Kendall's 
 | #04 | `feat/04-nvd-enrichment` | Offline NVD severity index |
 | #05 | `feat/05-readme` | Setup, usage, and contributor documentation |
 | #06 | `feat/06-scan-worker` | Durable scan queue, background worker, and dashboard progress |
+| #07 | `feat/07-report-exports` | Standalone HTML reports and OpenVEX exports |
 
 If you have write access, branch from an up-to-date `main` and push the feature branch:
 

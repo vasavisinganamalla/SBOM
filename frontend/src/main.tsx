@@ -149,6 +149,9 @@ function App() {
         {scan && <div className="exports">
           <a className="secondary" href={`/api/v1/scans/${scan.scan_id}/reports`}>Export JSON</a>
           <a className="secondary" href={`/api/v1/scans/${scan.scan_id}/reports?format=csv`}>Export CSV</a>
+          <a className="secondary" href={`/api/v1/scans/${scan.scan_id}/reports?format=html`}>Export HTML</a>
+          {scan.investigation_queue.some(item => item.component.purl) &&
+            <a className="secondary" href={`/api/v1/scans/${scan.scan_id}/reports?format=vex`}>Export OpenVEX</a>}
           <a className="secondary" href={`/api/v1/scans/${scan.scan_id}/labels`}>Export reviewed labels</a>
         </div>}
       </header>

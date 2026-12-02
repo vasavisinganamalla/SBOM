@@ -28,4 +28,4 @@ The SQLite database keeps completed reports and review history. The dashboard qu
 - **Reachability.** Extend Python and JavaScript package import evidence with affected-symbol matching and bounded call graphs. Preserve scope and uncertainty with every result.
 - **Operations.** Add worker lease renewal, browser workflow tests, stronger upload limits, and authentication before supporting shared deployments.
 - **Research.** Collect independent human reviews across projects and dates. Record reviewer agreement and compare the trained model with the baselines on held-out projects. Publish model artifacts and results only after validation.
-- **Reporting.** Add VEX exports with explicit provenance and reviewed status. Keep a history of ranking policies and source snapshots for reproducibility.
+- **Reporting.** HTML exports include evidence sources and the latest review priority. OpenVEX exports preserve uncertainty as `under_investigation`. Add a separate applicability review before exporting stronger VEX claims, and keep a history of ranking policies and source snapshots.

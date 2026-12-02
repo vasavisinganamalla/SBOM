@@ -18,7 +18,7 @@ def test_offline_upload_scan_and_review(tmp_path, monkeypatch):
     monkeypatch.setenv("SENTINEL_DATA", str(tmp_path))
     monkeypatch.setenv("SENTINEL_DB", str(tmp_path / "test.sqlite"))
     client = TestClient(app)
-    project = client.post("/api/v1/projects", json={"name": "=checkout-api"}).json()["id"]
+    project = client.post("/api/v1/projects", json={"name": "=<checkout-api>"}).json()["id"]
     base = f"/api/v1/projects/{project}"
     assert client.post(base + "/sbom", files={"file": ("invalid.json", b"[]")}).status_code == 422
     upload = client.post(base + "/sbom", files={"file": ("sbom.json", SAMPLE.read_bytes())})
@@ -27,6 +27,7 @@ def test_offline_upload_scan_and_review(tmp_path, monkeypatch):
     report = client.post(base + "/scans", json=scan_input).json()
     assert report["summary"]["components_with_osv_coverage"] == 0
     assert report["investigation_queue"] == []
+    assert client.get(f'/api/v1/scans/{report["scan_id"]}/reports?format=vex').status_code == 422
 
     advisory = {
         "id": "TEST-001", "aliases": ["CVE-2000-0001"], "modified": "2025-01-01T00:00:00Z",
@@ -61,9 +62,22 @@ def test_offline_upload_scan_and_review(tmp_path, monkeypatch):
     exported_csv = client.get(f'/api/v1/scans/{report["scan_id"]}/reports?format=csv')
     exported_row, = csv.DictReader(StringIO(exported_csv.text))
     assert exported_csv.headers["content-type"].startswith("text/csv")
-    assert exported_row["project"] == "'=checkout-api"
+    assert exported_row["project"] == "'=<checkout-api>"
     assert exported_row["advisory_id"] == finding["advisory_id"]
     assert json.loads(exported_row["evidence"]) == finding["evidence"]
+    export_path = f'/api/v1/scans/{report["scan_id"]}/reports'
+    html = client.get(export_path, params={"format": "html"})
+    assert html.status_code == 200 and "&lt;checkout-api&gt;" in html.text
+    assert "<checkout-api>" not in html.text and "Reviewed priority 2" in html.text
+    vex = client.get(export_path, params={"format": "vex", "product_purl": "pkg:generic/checkout-api@1.0"})
+    assert vex.status_code == 200
+    statement, = vex.json()["statements"]
+    assert statement["vulnerability"]["name"] == finding["advisory_id"]
+    assert statement["status"] == "under_investigation"
+    assert statement["products"] == [{
+        "@id": "pkg:generic/checkout-api@1.0",
+        "subcomponents": [{"@id": finding["component"]["purl"]}],
+    }]
 
 
 def test_spdx_relationships():
