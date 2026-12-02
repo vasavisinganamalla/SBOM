@@ -8,6 +8,8 @@ from zipfile import ZipFile, is_zipfile
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 from packageurl import PackageURL
+from semver import Version
+from yaml import MappingNode, SafeLoader, ScalarNode, YAMLError, compose_all
 
 LOCATION_PROPERTY = "sentinel:dependency-location"
 PROJECT_ROOT = "sentinel-project"
@@ -19,6 +21,8 @@ REQUIREMENTS = re.compile(r"requirements(?:-[A-Za-z0-9_.-]+)?\.txt", re.IGNORECA
 def manifest_kind(name):
     if name == "package-lock.json":
         return "npm"
+    if name == "pnpm-lock.yaml":
+        return "pnpm"
     if REQUIREMENTS.fullmatch(name):
         return "pypi"
     return None
@@ -28,7 +32,7 @@ def read_manifests(raw, filename):
     if not is_zipfile(BytesIO(raw)):
         kind = manifest_kind(PurePosixPath(filename).name)
         if not kind:
-            raise ValueError("Upload a project ZIP, package-lock.json, pinned requirements.txt, or a JSON SBOM")
+            raise ValueError("Upload a project ZIP, package-lock.json, pnpm-lock.yaml, pinned requirements.txt, or a JSON SBOM")
         if len(raw) > MAX_MANIFEST:
             raise ValueError("Dependency manifest exceeds 5 MiB")
         return [(filename, kind, raw)]
@@ -129,24 +133,80 @@ def npm(path, source):
     return items, edges
 
 
+def yaml_fields(value):
+    return {key.value: (key, child) for key, child in value.value if isinstance(key, ScalarNode)} if (
+        isinstance(value, MappingNode)
+    ) else {}
+
+
+def yaml_field(value, name):
+    return yaml_fields(value).get(name, (None, None))[1]
+
+
+def pnpm(path, source):
+    items = []
+    edges = {PROJECT_ROOT: []}
+    try:
+        for document in compose_all(source, Loader=SafeLoader):
+            version = yaml_field(document, "lockfileVersion")
+            if not isinstance(version, ScalarNode) or version.value not in {"9", "9.0"}:
+                raise ValueError(f"{path} needs pnpm lockfile version 9")
+            entries = yaml_fields(yaml_field(document, "packages")) | yaml_fields(yaml_field(document, "snapshots"))
+            refs = {}
+            for key, (key_node, _) in entries.items():
+                name, _, resolved = key.split("(", 1)[0].rpartition("@")
+                if not name or not Version.is_valid(resolved):
+                    continue
+                line = key_node.start_mark.line + 1
+                reference = f"{path}:{line}:{key}"
+                items.append(node(reference, name, resolved, "npm", f"{path}:{line}"))
+                refs[key] = reference
+
+            def link(parent, entry):
+                children = edges.setdefault(parent, [])
+                for field in ("dependencies", "devDependencies", "optionalDependencies",
+                              "configDependencies", "packageManagerDependencies"):
+                    for name, (_, dependency) in yaml_fields(yaml_field(entry, field)).items():
+                        version_node = yaml_field(dependency, "version") if isinstance(dependency, MappingNode) else dependency
+                        if isinstance(version_node, ScalarNode):
+                            raw = version_node.value.removeprefix("npm:")
+                            target = refs.get(f"{name}@{raw}") or refs.get(raw)
+                            if target:
+                                children.append(target)
+
+            for _, importer in yaml_fields(yaml_field(document, "importers")).values():
+                link(PROJECT_ROOT, importer)
+            for key, reference in refs.items():
+                link(reference, entries[key][1])
+    except YAMLError as error:
+        raise ValueError(f"{path} is not valid pnpm lockfile YAML") from error
+    return items, edges
+
+
 def project_document(raw, filename):
     name = PurePosixPath(filename.replace("\\", "/")).name or "project"
     if name.lower().endswith(".json") and not manifest_kind(name):
         document = json.loads(raw)
         if not isinstance(document, dict) or not (document.get("bomFormat") or document.get("spdxVersion")):
-            raise ValueError("JSON file is not an SBOM. For npm projects, choose package-lock.json")
+            raise ValueError("This JSON file is not an SBOM. Choose package-lock.json or pnpm-lock.yaml for a Node project")
         return name.rsplit(".", 1)[0], document
     components = []
     dependencies = {PROJECT_ROOT: []}
-    for path, kind, data in read_manifests(raw, name):
-        items, edges = npm(path, data) if kind == "npm" else requirements(path, data)
+    manifests = read_manifests(raw, name)
+    parsers = {"npm": npm, "pnpm": pnpm, "pypi": requirements}
+    for path, kind, data in manifests:
+        items, edges = parsers[kind](path, data)
         components.extend(items)
         if len(components) > 12000:
             raise ValueError("Project has more than 12,000 resolved dependencies")
         for parent, children in edges.items():
             dependencies.setdefault(parent, []).extend(children)
+    if not manifests:
+        raise ValueError("No supported dependency file in the ZIP. Include package-lock.json, pnpm-lock.yaml, or requirements.txt")
     if not components:
-        raise ValueError("No resolved dependencies found. Include package-lock.json or exact name==version pins in requirements.txt")
+        paths = ", ".join(path for path, _, _ in manifests[:3])
+        raise ValueError(f"No resolved versions in {paths}. Python requirements need exact pins such as requests==2.32.3; "
+                         "entries such as -e . and version ranges do not specify installed versions")
     title = name.rsplit(".", 1)[0]
     return title, {"bomFormat": "CycloneDX", "specVersion": "1.5",
                    "metadata": {"component": {"name": title, "bom-ref": PROJECT_ROOT}},

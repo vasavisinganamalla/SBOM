@@ -51,3 +51,32 @@ def test_project_zip_upload_ranks_findings_with_dependency_locations(tmp_path, m
     nested = next(item for item in scan["components"] if item["name"] == "nested")
     assert nested["dependency_locations"] == ["sample/frontend/package-lock.json#/packages/node_modules~1nested"]
     assert nested["dependency_path"] == ["sample", "top", "nested"]
+
+
+def test_pnpm_lockfile_resolves_workspace_dependencies_and_reports_lines():
+    from sbom_sentinel.ingestion import ingest
+    from sbom_sentinel.project_upload import project_document
+
+    lock = """lockfileVersion: '9.0'
+importers:
+  .:
+    dependencies:
+      '@scope/outer':
+        version: 1.2.3
+packages:
+  '@scope/outer@1.2.3': {}
+  nested@2.0.0: {}
+snapshots:
+  '@scope/outer@1.2.3':
+    dependencies:
+      nested: 2.0.0
+  nested@2.0.0: {}
+"""
+    _, document = project_document(archives({
+        "example/frontend/pnpm-lock.yaml": lock, "example/requirements.txt": "-e .",
+    }), "example.zip")
+    _, inventory, _ = ingest(document)
+    packages = {item["package"]: item for item in inventory}
+    assert packages["@scope/outer"]["dependency_depth"] == 1
+    assert packages["nested"]["dependency_path"] == ["example", "@scope/outer", "nested"]
+    assert packages["nested"]["dependency_locations"] == ["example/frontend/pnpm-lock.yaml:14"]

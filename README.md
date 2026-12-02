@@ -117,6 +117,7 @@ Open the [local dashboard](http://127.0.0.1:5173). The [API health endpoint](htt
 | --- | --- | --- |
 | Project ZIP | Supported dependency files inside the archive | Full path inside the ZIP plus a line or entry pointer |
 | npm `package-lock.json` | Lockfile version 2 or 3 with resolved package versions | JSON Pointer to the installed package entry |
+| `pnpm-lock.yaml` | pnpm lockfile version 9 with resolved package versions | File and line number in the lockfile |
 | Python `requirements.txt` | Unconditional exact pins such as `urllib3==1.24.1` | File and line number |
 | CycloneDX or SPDX 2.x JSON | Existing SBOM components and relationships | Location evidence when available |
 
@@ -266,6 +267,7 @@ The report includes NDCG, precision and recall at 5 and 10, MAP, MRR, Kendall's 
 | #14 | `feat/14-baseline-ranking` | Versioned 100-point baseline with reachability, maintenance, and remediation contributions |
 | #15 | `feat/15-dashboard-redesign` | Project navigation, searchable investigations, evidence panel, and example workspace |
 | #16 | `feat/16-project-upload` | One-file project scanning, dependency locations, and beginner VS Code setup |
+| #17 | `feat/17-pnpm-uploads` | pnpm lockfile uploads and clearer errors about missing resolved versions |
 
 If you have write access, branch from an up-to-date `main` and push the feature branch:
 
