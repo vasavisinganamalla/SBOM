@@ -17,6 +17,8 @@ from packaging.utils import canonicalize_name
 from packaging.version import Version
 from semver import Version as SemVer
 
+from .nvd import INDEX_NAME, enrich
+
 FEEDS = {
     "npm.zip": "https://osv-vulnerabilities.storage.googleapis.com/npm/all.zip",
     "PyPI.zip": "https://osv-vulnerabilities.storage.googleapis.com/PyPI/all.zip",
@@ -144,8 +146,10 @@ def match(directory, inventory):
                         score, vector = cvss_rating(advisory.get("severity", []) + affected.get("severity", []))
                         record = {"component": row, "aliases": aliases, "fixed_versions": [fixed] if fixed else [],
                                   "cvss": score, "cvss_vector": vector,
+                                  "cvss_provider": "OSV" if score is not None else None,
                                   "evidence": [{**coverage[file.name], "provider": "OSV", "id": advisory["id"],
                                                 "updated_at": advisory.get("modified"),
+                                                "cvss": score, "cvss_vector": vector,
                                                 "url": "https://osv.dev/vulnerability/" + advisory["id"]}]}
                         for previous in shared:
                             for field in ("aliases", "fixed_versions"):
@@ -158,6 +162,7 @@ def match(directory, inventory):
                             ):
                                 record["cvss"] = previous["cvss"]
                                 record["cvss_vector"] = previous["cvss_vector"]
+                                record["cvss_provider"] = previous["cvss_provider"]
                             records.remove(previous)
                         records.append(record)
     kev = {}
@@ -189,4 +194,7 @@ def match(directory, inventory):
             findings.append({**record, "advisory_id": (cves or record["aliases"])[0],
                              "known_exploited": bool(exploited) if cves and "kev.json" in coverage else None,
                              "epss": likelihood[0], "epss_percentile": likelihood[1]})
+    nvd_coverage = enrich(directory, findings)
+    if nvd_coverage:
+        coverage[INDEX_NAME] = nvd_coverage
     return findings, coverage

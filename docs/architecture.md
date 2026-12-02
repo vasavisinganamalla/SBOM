@@ -3,7 +3,7 @@
 ```mermaid
 flowchart TD
     A[SBOM upload or local Syft scan] --> B[CycloneDX and SPDX ingestion]
-    B --> C[Offline OSV, KEV and EPSS matching]
+    B --> C[Offline OSV, NVD, KEV and EPSS evidence]
     B --> D[Dependency paths and optional Python or JavaScript imports]
     B --> E[Optional curated package health snapshot]
     C --> F[Finding evidence and feature assembly]
@@ -23,7 +23,7 @@ The database keeps completed reports and indexed finding records, with review hi
 
 ## Future engineering
 
-- **Security data.** Index local snapshots for fast lookup, record checksums and publisher freshness, and add NVD CVSS enrichment with source precedence and conflict tracking. Add ecosystem-specific version matching and report unsupported ranges explicitly.
+- **Security data.** The optional NVD index fills missing OSV CVSS values and keeps NVD metrics as evidence when OSV supplies a score. Add an OSV index, snapshot checksums, and explicit coverage reports for unsupported version ranges.
 - **Package health.** Local Git snapshots record an immutable revision, observation time, contributor count, and commit activity. Extend coverage with cached GitHub, registry, and OpenSSF data. Document and reproduce the paper's exact method before claiming equivalence.
 - **Reachability.** Extend Python and JavaScript package import evidence with affected-symbol matching and bounded call graphs. Preserve scope and uncertainty with every result.
 - **Operations.** Move long scans to a durable job queue with retries and progress, add schema migrations, strengthen upload and local-process limits, and add browser workflow tests. Add authentication before supporting shared deployments.
