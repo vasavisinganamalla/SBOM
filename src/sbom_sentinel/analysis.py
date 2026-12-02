@@ -2,7 +2,7 @@
 from hashlib import sha256
 from uuid import uuid4
 
-from .context import python_imports
+from .context import javascript_imports, python_imports
 from .ingestion import ingest
 from .intelligence import match
 
@@ -68,7 +68,8 @@ def analyze(document, directory, project="Local project", method="baseline", mod
             health=None, source=None):
     format_, inventory, graph = ingest(document)
     findings, coverage = match(directory, inventory)
-    imports = python_imports(source) if source else {}
+    python_evidence = python_imports(source) if source else {}
+    npm_evidence = javascript_imports(source) if source else {}
     scan_id = uuid4().hex
     for item in findings:
         row = item["component"]
@@ -79,9 +80,14 @@ def analyze(document, directory, project="Local project", method="baseline", mod
         if isinstance(health_record.get("evidence"), dict):
             item["evidence"].append(health_record["evidence"])
         module = health_record.get("python_import_name")
-        if row["ecosystem"] == "PyPI" and module in imports:
+        references = []
+        if row["ecosystem"] == "PyPI" and isinstance(module, str):
+            references = python_evidence.get(module, [])
+        elif row["ecosystem"] == "npm":
+            references = npm_evidence.get(row["package"].lower(), [])
+        if references:
             item["reachability"] = {"status": "potentially_reachable", "confidence": None,
-                                    "evidence": imports[module]}
+                                    "evidence": references}
         item["features"] = {key: item.get(key, row.get(key, health_record.get(key))) for key in FEATURES}
         item["features"]["fix_available"] = True if item["fixed_versions"] else None
         score = item["cvss"]
