@@ -8,6 +8,7 @@ from .ingestion import ingest
 from .intelligence import match
 from .ranking.baseline import BASELINE_VERSION, URGENT_THRESHOLD, baseline_contributions
 from .reachability import javascript_calls, python_calls
+from .source_scan import RULES
 
 METHODS = ("baseline", "cvss", "rank_sum", "ml")
 RANKING_VERSIONS = dict.fromkeys(METHODS, "0.1.0") | {"baseline": BASELINE_VERSION}
@@ -125,9 +126,31 @@ def analyze(document, directory, project="Local project", method="baseline", mod
             health=None, source=None):
     scan_id, format_, inventory, graph, findings, coverage = collect_findings(document, directory, health, source)
     rank(findings, method, model_path)
+    source_scan = document.get("_sentinel_source_scan", {})
+    for site in source_scan.get("findings", []):
+        title, reason, severity, score = RULES[site["rule"]]
+        location = f'{site["file"]}:{site["line"]}:{site["column"]}'
+        identifier = sha256(f'{scan_id}:{location}:{site["rule"]}'.encode()).hexdigest()[:24]
+        findings.append({
+            "id": identifier, "advisory_id": site["rule"], "aliases": [], "finding_type": "source",
+            "reason": reason, "severity": severity, "priority_score": score, "urgent": True,
+            "known_exploited": None, "reachability": {"status": "unknown", "confidence": None},
+            "component": {"ref": location, "name": title, "version": None, "purl": None,
+                          "dependency_depth": None, "dependency_path": [], "dependency_locations": [location]},
+            "recommended_action": "Review source", "requires_human_review": True,
+            "explanation": {"Static rule priority": score}, "explanation_base_value": None,
+            "evidence": [{"provider": "Local static source scan", "id": site["rule"]}],
+            "fixed_versions": [], "package_health": {}, "features": {},
+        })
+    if method == "baseline":
+        findings.sort(key=lambda finding: (finding["known_exploited"] is not True, -finding["priority_score"]))
+    for position, finding in enumerate(findings, 1):
+        finding["rank"] = position
     return {"project": project, "scan_id": scan_id, "demo_mode": False, "sbom_format": format_,
             "ranking_method": method, "ranking_version": RANKING_VERSIONS[method], "sources": coverage,
             "feature_schema_version": FEATURE_SCHEMA_VERSION,
+            "source_scan": {"files_scanned": source_scan.get("files_scanned", 0),
+                            "parse_errors": source_scan.get("parse_errors", [])},
             "summary": {"total_components": len(inventory), "total_findings": len(findings),
                         "urgent_findings": sum(f["urgent"] for f in findings),
                         "components_with_osv_coverage": sum(

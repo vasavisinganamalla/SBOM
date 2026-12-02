@@ -80,3 +80,40 @@ snapshots:
     assert packages["@scope/outer"]["dependency_depth"] == 1
     assert packages["nested"]["dependency_path"] == ["example", "@scope/outer", "nested"]
     assert packages["nested"]["dependency_locations"] == ["example/frontend/pnpm-lock.yaml:14"]
+
+
+def test_source_only_folder_reports_rank_reason_and_line(tmp_path, monkeypatch):
+    monkeypatch.setenv("SENTINEL_DB", str(tmp_path / "test.sqlite"))
+    monkeypatch.setenv("SENTINEL_DATA", str(tmp_path))
+    client = TestClient(app)
+    response = client.post("/api/v1/project-scans", files=[
+        ("files", ("parking/app.py", b"import subprocess\nsubprocess.run(command, shell=True)\n")),
+        ("files", ("parking/README.md", b"Project docs")),
+        ("files", ("parking/invalid.py", b"def :")),
+    ])
+    assert response.status_code == 202, response.text
+    assert response.json()["project"]["name"] == "parking"
+    assert run_once()
+    result = client.get("/api/v1/jobs/" + response.json()["job"]["id"]).json()
+    report = client.get("/api/v1/scans/" + result["scan_id"]).json()
+    finding, = report["investigation_queue"]
+    assert finding["rank"] == 1 and finding["finding_type"] == "source"
+    assert "shell interpretation" in finding["reason"]
+    assert finding["component"]["dependency_locations"] == ["parking/app.py:2:1"]
+    assert report["source_scan"] == {"files_scanned": 1, "parse_errors": ["parking/invalid.py"]}
+
+
+def test_zip_with_source_and_no_manifest(tmp_path, monkeypatch):
+    monkeypatch.setenv("SENTINEL_DB", str(tmp_path / "test.sqlite"))
+    monkeypatch.setenv("SENTINEL_DATA", str(tmp_path))
+    with TestClient(app) as client:
+        response = client.post("/api/v1/project-scans", files={
+            "file": ("web.zip", archives({"web/index.js": "eval(input);", "web/node_modules/skip.js": "eval(input);"})),
+        })
+        assert response.status_code == 202, response.text
+        assert run_once()
+        result = client.get("/api/v1/jobs/" + response.json()["job"]["id"]).json()
+        report = client.get("/api/v1/scans/" + result["scan_id"]).json()
+        finding, = report["investigation_queue"]
+        assert finding["advisory_id"] == "JS-EVAL"
+        assert finding["component"]["dependency_locations"] == ["web/index.js:1:1"]
