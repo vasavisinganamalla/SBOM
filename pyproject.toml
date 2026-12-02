@@ -10,7 +10,7 @@ dependencies = ["fastapi>=0.115", "uvicorn>=0.34", "networkx>=3.4", "packaging>=
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "httpx>=0.28"]
-ml = ["xgboost>=2.1", "numpy>=1.26", "scikit-learn>=1.5"]
+ml = ["xgboost>=2.1", "numpy>=1.26", "scikit-learn>=1.5", "scipy>=1.10"]
 
 [project.scripts]
 sbom-sentinel = "sbom_sentinel.cli:main"

@@ -81,6 +81,8 @@ def evaluate(labels, model):
     from statistics import mean
     from time import perf_counter
 
+    from scipy.stats import kendalltau
+
     data = groups(labels)
     booster = load(model)
     training = set(json.loads(booster.attr("training_projects")))
@@ -102,6 +104,9 @@ def evaluate(labels, model):
             ordered = [row["priority_label"] for row in rank(rows, method, model)]
             ideal = sorted(ordered, reverse=True)
             relevant = [i for i, value in enumerate(ordered, 1) if value >= 2]
+            if len(set(ordered)) > 1:
+                agreement = kendalltau(range(len(ordered)), [-label for label in ordered])
+                scores["kendall_tau_b"].append(float(agreement.statistic))
             scores["mrr"].append(1 / relevant[0] if relevant else 0)
             scores["map"].append(mean(j / i for j, i in enumerate(relevant, 1)) if relevant else 0)
             for k in (5, 10):
@@ -110,5 +115,7 @@ def evaluate(labels, model):
                 scores[f"precision@{k}"].append(hits / min(k, len(ordered)))
                 scores[f"recall@{k}"].append(hits / (len(relevant) or 1))
         results[method] = {key: mean(values) for key, values in scores.items()}
+        results[method]["kendall_tau_b"] = results[method].get("kendall_tau_b")
+        results[method]["kendall_tau_scan_groups"] = len(scores["kendall_tau_b"])
         results[method]["milliseconds_per_scan"] = 1000 * (perf_counter() - started) / len(data)
     return {"scan_groups": len(data), "metrics": results}

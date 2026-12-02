@@ -54,4 +54,6 @@ python -m sbom_sentinel evaluate --labels evaluation.jsonl > artifacts/metrics/e
 python -m sbom_sentinel analyze --offline --sbom my-sbom.json --ranker ml
 ```
 
+Evaluation reports NDCG, precision and recall at 5 and 10, MAP, MRR, Kendall's tau-b, and elapsed time per scan. Tau-b averages agreement with reviewer priorities across scans containing at least two distinct labels. The report includes the number of scans used for that metric.
+
 The repository ships without reviewed labels, a trained model, or claimed model performance. [Architecture and engineering roadmap](docs/architecture.md).
