@@ -39,7 +39,7 @@ def test_cli_exports_unlabeled_features_with_identity(tmp_path, monkeypatch, cap
     main()
     row, = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert row["project_id"] == "checkout-api" and row["advisory_id"] == "TEST-PYPI"
-    assert row["feature_schema_version"] == 1 and "priority_label" not in row
+    assert row["feature_schema_version"] == 2 and "priority_label" not in row
     assert row["features"]["dependency_path_count"] == 1
     assert row["features"]["cvss_av_network"] is True
     assert row["features"]["cvss_ac_low"] is True

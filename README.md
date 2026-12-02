@@ -180,7 +180,7 @@ The dashboard targets the API on port 8000. Keep the API and worker pointed at t
 
 ## Feature engineering and model research
 
-The [feature schema](docs/feature_engineering.md) documents the 51 fields, their scales, and how missing values are represented. `extract-features` works without the optional ML dependencies and exports observations for later review.
+The [feature schema](docs/feature_engineering.md) documents the 55 fields, their scales, and how missing values are represented. The [scoring methodology](docs/scoring_methodology.md) explains the weighted baseline. `extract-features` works without the optional ML dependencies and exports observations for later review.
 
 To train a model, install the ML extra and obtain two reviewed JSONL datasets. The dashboard's **Export reviewed labels** action exports the latest priority and saved scan features for each reviewed finding. Training and evaluation each use reviewed priorities from 0 to 3. Evaluation requires different projects and scan dates later than the training set.
 
@@ -221,6 +221,7 @@ The report includes NDCG, precision and recall at 5 and 10, MAP, MRR, Kendall's 
 | #11 | `feat/11-symbol-evidence` | Curated Python and JavaScript affected-symbol call sites |
 | #12 | `feat/12-hardening` | Streaming request limits and long-scan lease renewal |
 | #13 | `feat/13-offline-index` | Offline OSV package lookup and snapshot checksums |
+| #14 | `feat/14-baseline-ranking` | Versioned 100-point baseline with reachability, maintenance, and remediation contributions |
 
 If you have write access, branch from an up-to-date `main` and push the feature branch:
 

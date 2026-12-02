@@ -6,9 +6,11 @@ from .context import javascript_imports, python_imports
 from .features import FEATURE_SCHEMA_VERSION, build_features
 from .ingestion import ingest
 from .intelligence import match
+from .ranking.baseline import BASELINE_VERSION, URGENT_THRESHOLD, baseline_contributions
 from .reachability import javascript_calls, python_calls
 
 METHODS = ("baseline", "cvss", "rank_sum", "ml")
+RANKING_VERSIONS = dict.fromkeys(METHODS, "0.1.0") | {"baseline": BASELINE_VERSION}
 
 
 def rank(findings, method="baseline", model_path=None):
@@ -29,13 +31,11 @@ def rank(findings, method="baseline", model_path=None):
                          for key, direction in fields.items()}
     for index, item in enumerate(findings):
         f = item["features"]
-        contributions = {"CVSS severity": 2.5 * (f["cvss"] or 0),
-                         "EPSS probability": 20 * (f["epss"] or 0),
-                         "CISA KEV": 20 * bool(f["known_exploited"]),
-                         "Dependency exposure": (5 / f["dependency_depth"]
-                                                 if f["dependency_depth"] else 0)}
+        contributions = {}
         bias = None
-        if method == "cvss":
+        if method == "baseline":
+            contributions = baseline_contributions(f)
+        elif method == "cvss":
             contributions = {"CVSS severity": f["cvss"] or 0}
         elif method == "rank_sum":
             contributions = {}
@@ -52,7 +52,7 @@ def rank(findings, method="baseline", model_path=None):
         if method == "rank_sum" and contributions:
             score /= len(contributions)
             contributions = {key: value / len(contributions) for key, value in contributions.items()}
-        urgent = f["known_exploited"] is True or (method == "baseline" and score >= 70)
+        urgent = f["known_exploited"] is True or (method == "baseline" and score >= URGENT_THRESHOLD)
         item.update(priority_score=round(score, 4), urgent=urgent, requires_human_review=True,
                     explanation=contributions, explanation_base_value=bias,
                     recommended_action=("Investigate now" if urgent else "Verify exposure"))
@@ -126,7 +126,7 @@ def analyze(document, directory, project="Local project", method="baseline", mod
     scan_id, format_, inventory, graph, findings, coverage = collect_findings(document, directory, health, source)
     rank(findings, method, model_path)
     return {"project": project, "scan_id": scan_id, "demo_mode": False, "sbom_format": format_,
-            "ranking_method": method, "ranking_version": "0.1.0", "sources": coverage,
+            "ranking_method": method, "ranking_version": RANKING_VERSIONS[method], "sources": coverage,
             "feature_schema_version": FEATURE_SCHEMA_VERSION,
             "summary": {"total_components": len(inventory), "total_findings": len(findings),
                         "urgent_findings": sum(f["urgent"] for f in findings),
