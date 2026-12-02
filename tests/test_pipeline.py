@@ -92,6 +92,26 @@ def test_version_boundaries_and_fixed_version():
     assert affected_version("npm", "1.3.0", affected) == (False, None)
 
 
+def test_dependency_context_counts_nearest_routes_even_with_cycles():
+    document = {
+        "bomFormat": "CycloneDX",
+        "metadata": {"component": {"bom-ref": "root"}},
+        "components": [{"name": ref, "bom-ref": ref} for ref in ("a", "b", "c", "detached")],
+        "dependencies": [
+            {"ref": "root", "dependsOn": ["a", "b"]},
+            {"ref": "a", "dependsOn": ["c"]},
+            {"ref": "b", "dependsOn": ["c"]},
+            {"ref": "c", "dependsOn": ["a"]},
+        ],
+    }
+    _, inventory, _ = ingest(document)
+    rows = {row["ref"]: row for row in inventory}
+    assert rows["a"]["dependency_path_count"] == 1
+    assert rows["c"]["dependency_path_count"] == 2
+    assert rows["c"]["dependency_path"] == ["root", "a", "c"]
+    assert rows["detached"]["dependency_path_count"] is None
+
+
 def test_sync_keeps_previous_feed_and_attempts_remaining_feeds(tmp_path, monkeypatch):
     from io import BytesIO
 

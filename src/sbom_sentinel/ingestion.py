@@ -1,4 +1,5 @@
 """Normalize CycloneDX and SPDX 2.x JSON dependency inventories."""
+from collections import deque
 from dataclasses import asdict, dataclass
 
 import networkx as nx
@@ -28,6 +29,26 @@ def component(ref, name, version, purl):
         package = "/".join(filter(None, (parsed.namespace, parsed.name)))
         return Component(ref, name, version or parsed.version, parsed.to_string(), ecosystem, package)
     return Component(ref, name, version, None, None, None)
+
+
+def shortest_dependency_routes(graph, roots):
+    """Count shortest routes from the nearest declared roots, including in cyclic graphs."""
+    distance = dict.fromkeys(roots, 0)
+    counts = dict.fromkeys(roots, 1)
+    parent = {}
+    pending = deque(roots)
+    while pending:
+        ref = pending.popleft()
+        next_depth = distance[ref] + 1
+        for child in graph.successors(ref):
+            if child not in distance:
+                distance[child] = next_depth
+                parent[child] = ref
+                counts[child] = 0
+                pending.append(child)
+            if distance[child] == next_depth:
+                counts[child] += counts[ref]
+    return distance, counts, parent
 
 
 def ingest(document):
@@ -80,19 +101,18 @@ def ingest(document):
     graph = nx.DiGraph()
     graph.add_nodes_from(sorted(known))
     graph.add_edges_from(sorted({(a, b) for a, b in edges if a in known and b in known}))
-    paths = {}
-    for root in roots:
-        for ref, path in nx.single_source_shortest_path(graph, root).items():
-            if ref not in paths or len(path) < len(paths[ref]):
-                paths[ref] = path
+    distance, counts, parent = shortest_dependency_routes(graph, roots)
     names = {**root_names, **{item.ref: item.name for item in components}}
     inventory = []
     for item in sorted(components, key=lambda c: c.ref):
-        path = paths.get(item.ref)
-        depth = len(path) - 1 if path else None
+        depth = distance.get(item.ref)
+        path = [] if depth is None else [item.ref]
+        while path and path[-1] in parent:
+            path.append(parent[path[-1]])
         inventory.append({**asdict(item), "dependency_depth": depth, "is_direct_dependency":
                           None if depth is None else depth == 1,
-                          "dependency_path": [names[ref] for ref in path] if path else []})
+                          "dependency_path_count": counts.get(item.ref),
+                          "dependency_path": [names[ref] for ref in reversed(path)]})
     return format_, inventory, {"nodes": [{"id": ref, "name": names[ref], "root": ref in roots}
                                           for ref in graph.nodes],
                                 "edges": [{"source": a, "target": b} for a, b in graph.edges]}
