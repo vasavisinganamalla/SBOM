@@ -11,7 +11,7 @@ type Finding = {
   priority_score: number; urgent: boolean; known_exploited: boolean | null; recommended_action: string;
   reachability: { status: string; symbol_evidence?: { file: string; line: number; symbol: string }[] };
   explanation: Record<string, number>; explanation_base_value: number | null;
-  fixed_versions: string[]; aliases?: string[];
+  finding_type?: string; reason?: string; fixed_versions: string[]; aliases?: string[];
   evidence: { provider: string; id?: string; ids?: string[]; source?: string; url?: string;
     updated_at?: string; snapshot_downloaded_at?: string; snapshot_imported_at?: string; snapshot_collected_at?: string }[];
   package_health: Record<string, unknown>;
@@ -20,6 +20,7 @@ type GraphData = { nodes: { id: string; name: string; root: boolean }[]; edges: 
 type Scan = {
   scan_id: string; project: string; ranking_method: string; sources: Record<string, unknown>;
   summary: { total_components: number; total_findings: number; urgent_findings: number; components_with_osv_coverage: number };
+  source_scan?: {files_scanned: number; parse_errors: string[]};
   components: Component[]; graph: GraphData; investigation_queue: Finding[];
 };
 type Evaluation = { scan_groups: number; metrics: Record<string, Record<string, number>> };
@@ -149,6 +150,7 @@ function FindingDetail({ finding, example, close, save, busy, feedback }: {
         component.dependency_depth === 1 ? 'Direct dependency' : 'Transitive dependency'}</span></div>
     <section>
       <h3>{finding.rank === 1 ? 'Why this ranks first' : 'Why this ranks here'}</h3>
+      {finding.reason && <p>{finding.reason}</p>}
       <p>{finding.known_exploited ? 'Known exploitation takes precedence in the investigation queue. ' : ''}
         {drivers.length ? `Largest score contributions: ${drivers.slice(0, 3).map(([name]) => name).join(', ')}.` : 'This finding has limited scoring evidence.'}</p>
       <details><summary>Score breakdown <strong>{finding.priority_score.toFixed(1)}</strong></summary>
@@ -181,7 +183,9 @@ function FindingDetail({ finding, example, close, save, busy, feedback }: {
       <p className="muted">{reachability[reach.status] ?? labelCase(reach.status)}</p>
     </section>
     <section>
-      <h3>Recommended action</h3><p>Review how the application uses this dependency and check applicable fixes.</p>
+      <h3>Recommended action</h3><p>{finding.finding_type === 'source' ?
+        'Inspect the highlighted line and trace where its input comes from.' :
+        'Review how the application uses this dependency and check applicable fixes.'}</p>
       {finding.fixed_versions.length > 0 && <p>Reported fixed versions · {finding.fixed_versions.join(', ')}</p>}
       {!example && <button className="primary" onClick={() => review.current?.focus()}>{finding.recommended_action}</button>}
     </section>
@@ -203,6 +207,7 @@ function App() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [project, setProject] = useState('');
   const [file, setFile] = useState<File>();
+  const [folder, setFolder] = useState<File[]>([]);
   const [ranker, setRanker] = useState('baseline');
   const [scan, setScan] = useState<Scan>();
   const [example, setExample] = useState(false);
@@ -289,10 +294,11 @@ function App() {
   }
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!file) return;
+    if (!file && !folder.length) return;
     void run(async () => {
       const body = new FormData();
-      body.append('file', file);
+      if (file) body.append('file', file);
+      folder.forEach(item => body.append('files', item, item.webkitRelativePath || item.name));
       body.append('ranker', ranker);
       const uploaded = await api<{project: Project; job: ScanJob}>('/project-scans', { method: 'POST', body });
       setProjects(current => [...current, uploaded.project]);
@@ -311,6 +317,7 @@ function App() {
         setView('Investigation queue');
         setUploadOpen(false);
         setFile(undefined);
+        setFolder([]);
       } finally {
         setScanProgress('');
       }
@@ -340,7 +347,7 @@ function App() {
   const queueView = view === 'Investigation queue' || view === 'Vulnerabilities';
   const queue = active?.investigation_queue.filter(item => (!severity || item.severity === severity) &&
     (!urgentOnly || item.urgent) &&
-    includesQuery([item.component.name, item.component.version, item.component.purl, item.advisory_id, ...(item.aliases ?? [])], query)) ?? [];
+    includesQuery([item.component.name, item.component.version, item.component.purl, item.advisory_id, ...(item.component.dependency_locations ?? []), ...(item.aliases ?? [])], query)) ?? [];
   const pageSize = 10;
   const visible = queue.slice(page * pageSize, (page + 1) * pageSize);
   const finding = detailOpen && queueView ? visible.find(item => item.id === selected) ?? visible[0] : undefined;
@@ -387,24 +394,42 @@ function App() {
               if (!queueView && view !== 'SBOM inventory') setView('Investigation queue');
             }} />
         </form>
-        <button className="secondary new-scan" onClick={newScan} disabled={busy}><Icon name="plus" />New scan</button>
+        <div className="scan-actions">
+          <button className="secondary new-scan" onClick={() => uploadOpen ? setUploadOpen(false) : newScan()}
+            aria-expanded={uploadOpen} disabled={busy}><Icon name="plus" />New scan</button>
+          {uploadOpen && <form className="panel upload-project" onSubmit={submit}
+            onDragOver={event => event.preventDefault()} onDrop={event => {
+              event.preventDefault();
+              if (!busy && event.dataTransfer.files.length === 1) {
+                setFolder([]); setFile(event.dataTransfer.files[0]);
+              }
+            }}>
+            <label>Project file
+              <input type="file" disabled={busy} accept=".zip,.json,.txt,.yaml,.py,.js,.jsx,.mjs,.cjs"
+                onChange={event => { setFolder([]); setFile(event.target.files?.[0]); }} />
+            </label>
+            <label>Project folder
+              <input type="file" disabled={busy} ref={element => { element?.setAttribute('webkitdirectory', ''); }}
+                onChange={event => {
+                  setFile(undefined);
+                  const files = Array.from(event.target.files ?? []);
+                  const supported = files.filter(item => {
+                    const path = item.webkitRelativePath;
+                    return !path.split('/').some(part => ['node_modules', '.git', '.venv', 'venv', 'dist', 'build', '__pycache__'].includes(part))
+                      && /(?:\.(?:py|js|jsx|mjs|cjs)|(?:^|\/)(?:package-lock\.json|pnpm-lock\.yaml|requirements[^/]*\.txt))$/i.test(path);
+                  });
+                  setFolder(supported);
+                  setError(files.length && !supported.length ? 'No supported files found in this folder.' : '');
+                }} />
+            </label>
+            <p className="muted">Choose a folder, ZIP, source file, or dependency manifest.</p>
+            {file && <p><strong>Selected:</strong> {file.name}</p>}
+            {folder.length > 0 && <p><strong>Selected:</strong> {folder.length} supported files</p>}
+            <button className="primary" disabled={busy || (!file && !folder.length)}>Scan project</button>
+          </form>}
+        </div>
       </header>
-      {(uploadOpen || scanProgress || error) && <div className="notice-area">
-        {uploadOpen && <form className="panel controls upload-project" onSubmit={submit}
-          onDragOver={event => event.preventDefault()} onDrop={event => {
-            event.preventDefault();
-            if (!busy && event.dataTransfer.files.length === 1) setFile(event.dataTransfer.files[0]);
-          }}>
-          <div className="upload-file"><label>Project file
-            <input type="file" disabled={busy} accept=".zip,.json,.txt,.yaml,.yml"
-              onChange={event => setFile(event.target.files?.[0])} />
-          </label>
-          <p className="muted">Choose or drop a project ZIP, package-lock.json, pnpm-lock.yaml, pinned requirements.txt, or an SBOM JSON.</p>
-          {file && <p><strong>Selected:</strong> {file.name}</p>}</div>
-          <button className="primary" disabled={busy || !file}>Scan project</button>
-          <button type="button" className="icon-button cancel" aria-label="Close scan form" disabled={busy}
-            onClick={() => { setUploadOpen(false); setFile(undefined); }}><Icon name="close" /></button>
-        </form>}
+      {(scanProgress || error) && <div className="notice-area">
         {error && <p role="alert" className="error">{error}</p>}
         {scanProgress && <p role="status" className="muted">{scanProgress}</p>}
       </div>}
@@ -449,6 +474,8 @@ function App() {
                 .map(([label, value]) => <div className="panel" key={label}><span>{label}</span><strong>{example && label === 'OSV snapshot coverage' ? '—' : value}</strong></div>)}</div>
               <section className="panel"><h3>Analysis context</h3><p>Ranker · {rankers[active.ranking_method] ?? active.ranking_method}</p>
                 <p>Local snapshots · {Object.keys(active.sources).join(', ') || (example ? 'Illustrative example' : 'None loaded')}</p>
+                {active.source_scan && <><p>Source files scanned · {active.source_scan.files_scanned}</p>
+                  {active.source_scan.parse_errors.length > 0 && <p>Could not parse · {active.source_scan.parse_errors.join(', ')}</p>}</>}
                 <button className="secondary" onClick={() => navigate('Investigation queue')}>Open investigation queue</button></section>
             </section> : view === 'Reports' ? <section className="panel">
               <h3>Investigation exports</h3>
@@ -483,7 +510,7 @@ function App() {
                   <td><strong>{item.rank}</strong><small>{item.priority_score.toFixed(1)}</small></td>
                   <td><strong>{item.component.name}</strong><small>{item.advisory_id}</small></td>
                   <td>{item.known_exploited ? 'Known exploitation' : `${labelCase(item.severity)} severity`}
-                    <small>{reachability[item.reachability.status] ?? labelCase(item.reachability.status)}</small></td>
+                    <small>{item.finding_type === 'source' ? 'Static source finding' : reachability[item.reachability.status] ?? labelCase(item.reachability.status)}</small></td>
                   <td><button className={item.urgent ? 'primary' : 'secondary'} aria-pressed={item.id === finding?.id}
                     onClick={() => {
                       setSelected(item.id); setDetailOpen(true); setFeedback('');

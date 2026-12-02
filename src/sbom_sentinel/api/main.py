@@ -1,12 +1,13 @@
 """Local REST API and SQLite persistence."""
 import json
 import os
+from io import BytesIO
 from pathlib import Path
 from typing import Literal
 from uuid import uuid4
-from zipfile import BadZipFile
+from zipfile import BadZipFile, ZipFile
 
-from fastapi import FastAPI, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
@@ -75,6 +76,8 @@ def upload(project_id: str, file: UploadFile):
         raise HTTPException(413, "SBOM exceeds 20 MiB")
     try:
         document = json.loads(raw)
+        if isinstance(document, dict):
+            document.pop("_sentinel_source_scan", None)
         ingest(document)
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError) as error:
         raise HTTPException(422, f"Invalid SBOM: {error}") from error
@@ -85,16 +88,36 @@ def upload(project_id: str, file: UploadFile):
 
 
 @app.post(PREFIX + "/project-scans", status_code=202)
-def upload_project(file: UploadFile, ranker: str = Form(default="baseline")):
+def upload_project(file: UploadFile | None = File(default=None),
+                   files: list[UploadFile] | None = File(default=None),
+                   ranker: str = Form(default="baseline")):
     if ranker not in METHODS:
         raise HTTPException(422, "Unknown ranking method")
-    raw = file.file.read(MAX_UPLOAD + 1)
+    if bool(file) == bool(files):
+        raise HTTPException(422, "Choose one project file or one project folder")
+    filename = file.filename or "project" if file else "project-folder.zip"
+    if file:
+        raw = file.file.read(MAX_UPLOAD + 1)
+    else:
+        in_memory = BytesIO()
+        size = 0
+        with ZipFile(in_memory, "w") as archive:
+            for member in files:
+                content = member.file.read(MAX_UPLOAD - size + 1)
+                size += len(content)
+                if size > MAX_UPLOAD:
+                    raise HTTPException(413, "Project folder exceeds 20 MiB")
+                archive.writestr(member.filename or "unnamed", content)
+        raw = in_memory.getvalue()
+        first = files[0].filename or ""
+        if "/" in first:
+            filename = first.split("/", 1)[0] + ".zip"
     if len(raw) > MAX_UPLOAD:
         raise HTTPException(413, "Project upload exceeds 20 MiB")
     try:
-        name, document = project_document(raw, file.filename or "project")
+        name, document = project_document(raw, filename)
         ingest(document)
-    except (ValueError, KeyError, TypeError, AttributeError, RecursionError, BadZipFile, RuntimeError, OSError) as error:
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError, BadZipFile, RuntimeError, OSError, OverflowError) as error:
         raise HTTPException(422, f"Could not read the project: {error}") from error
     project = {"id": uuid4().hex, "name": name.strip()[:120] or "Uploaded project"}
     sbom_id = uuid4().hex
@@ -162,6 +185,7 @@ def export_labels(scan_id: str):
                 SELECT rowid FROM feedback WHERE finding_id = findings.id ORDER BY rowid DESC LIMIT 1
             )
             WHERE findings.scan_id = ?
+          AND COALESCE(json_extract(findings.body, '$.finding_type'), '') != 'source'
             ORDER BY findings.id
         """, (scan_id,)).fetchall()
     labels = (

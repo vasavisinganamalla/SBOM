@@ -11,10 +11,15 @@ from packageurl import PackageURL
 from semver import Version
 from yaml import MappingNode, SafeLoader, ScalarNode, YAMLError, compose_all
 
+from .source_scan import SOURCE_EXTENSIONS, inspect_source
+
 LOCATION_PROPERTY = "sentinel:dependency-location"
 PROJECT_ROOT = "sentinel-project"
 MAX_MANIFEST = 5 * 1024 * 1024
 MAX_MANIFESTS = 32
+MAX_SOURCE_BYTES = 20 * 1024 * 1024
+MAX_SOURCE_FILES = 1000
+SKIP_DIRS = {"node_modules", ".git", ".venv", "venv", "__MACOSX", "dist", "build", "__pycache__"}
 REQUIREMENTS = re.compile(r"requirements(?:-[A-Za-z0-9_.-]+)?\.txt", re.IGNORECASE)
 
 
@@ -30,13 +35,14 @@ def manifest_kind(name):
 
 def read_manifests(raw, filename):
     if not is_zipfile(BytesIO(raw)):
-        kind = manifest_kind(PurePosixPath(filename).name)
+        kind = input_kind(PurePosixPath(filename))
         if not kind:
-            raise ValueError("Upload a project ZIP, package-lock.json, pnpm-lock.yaml, pinned requirements.txt, or a JSON SBOM")
+            raise ValueError("Upload a project ZIP, Python or JavaScript source file, dependency manifest, or JSON SBOM")
         if len(raw) > MAX_MANIFEST:
             raise ValueError("Dependency manifest exceeds 5 MiB")
         return [(filename, kind, raw)]
     manifests = []
+    sources = []
     with ZipFile(BytesIO(raw)) as archive:
         entries = archive.infolist()
         if len(entries) > 10000:
@@ -45,16 +51,23 @@ def read_manifests(raw, filename):
             path = PurePosixPath(entry.filename)
             if path.is_absolute() or ".." in path.parts or "\\" in entry.filename:
                 raise ValueError("The ZIP contains an invalid path")
-            if entry.is_dir() or set(path.parts) & {"node_modules", ".git", ".venv", "venv", "__MACOSX"}:
+            if entry.is_dir() or set(path.parts) & SKIP_DIRS:
                 continue
-            kind = manifest_kind(path.name)
+            kind = input_kind(path)
             if kind:
-                manifests.append((entry, kind))
+                (sources if kind == "source" else manifests).append((entry, kind))
         if len(manifests) > MAX_MANIFESTS or sum(entry.file_size for entry, _ in manifests) > MAX_MANIFEST:
             raise ValueError("Dependency manifests exceed the scan limit of 32 files or 5 MiB combined")
-        if len({entry.filename for entry, _ in manifests}) != len(manifests):
+        if len(sources) > MAX_SOURCE_FILES or sum(entry.file_size for entry, _ in sources) > MAX_SOURCE_BYTES:
+            raise ValueError("Source scan limit is 1,000 files or 20 MiB of source. Upload a smaller folder")
+        selected = manifests + sources
+        if len({entry.filename for entry, _ in selected}) != len(selected):
             raise ValueError("The ZIP contains duplicate dependency manifest paths")
-        return [(entry.filename, kind, archive.read(entry)) for entry, kind in manifests]
+        return [(entry.filename, kind, archive.read(entry)) for entry, kind in selected]
+
+
+def input_kind(path):
+    return manifest_kind(path.name) or ("source" if path.suffix.lower() in SOURCE_EXTENSIONS else None)
 
 
 def node(path, name, version, ecosystem, location):
@@ -189,26 +202,38 @@ def project_document(raw, filename):
         document = json.loads(raw)
         if not isinstance(document, dict) or not (document.get("bomFormat") or document.get("spdxVersion")):
             raise ValueError("This JSON file is not an SBOM. Choose package-lock.json or pnpm-lock.yaml for a Node project")
+        document.pop("_sentinel_source_scan", None)
         return name.rsplit(".", 1)[0], document
     components = []
     dependencies = {PROJECT_ROOT: []}
     manifests = read_manifests(raw, name)
     parsers = {"npm": npm, "pnpm": pnpm, "pypi": requirements}
+    source_scan = {"files_scanned": 0, "parse_errors": [], "findings": []}
     for path, kind, data in manifests:
+        if kind == "source":
+            try:
+                source_scan["findings"].extend(inspect_source(path, data))
+                if len(source_scan["findings"]) > 5000:
+                    raise OverflowError("Source scan produced more than 5,000 findings. Choose a smaller folder")
+                source_scan["files_scanned"] += 1
+            except (SyntaxError, UnicodeError, RecursionError, ValueError):
+                source_scan["parse_errors"].append(path)
+            continue
         items, edges = parsers[kind](path, data)
         components.extend(items)
         if len(components) > 12000:
             raise ValueError("Project has more than 12,000 resolved dependencies")
         for parent, children in edges.items():
             dependencies.setdefault(parent, []).extend(children)
+    has_source = any(kind == "source" for _, kind, _ in manifests)
     if not manifests:
-        raise ValueError("No supported dependency file in the ZIP. Include package-lock.json, pnpm-lock.yaml, or requirements.txt")
-    if not components:
+        raise ValueError("No supported source or dependency files found. Include Python or JavaScript files, a lockfile, or requirements.txt")
+    if not components and not has_source:
         paths = ", ".join(path for path, _, _ in manifests[:3])
         raise ValueError(f"No resolved versions in {paths}. Python requirements need exact pins such as requests==2.32.3; "
                          "entries such as -e . and version ranges do not specify installed versions")
     title = name.rsplit(".", 1)[0]
     return title, {"bomFormat": "CycloneDX", "specVersion": "1.5",
                    "metadata": {"component": {"name": title, "bom-ref": PROJECT_ROOT}},
-                   "components": components, "dependencies": [{"ref": parent, "dependsOn": children}
+                   "components": components, "_sentinel_source_scan": source_scan, "dependencies": [{"ref": parent, "dependsOn": children}
                                                                for parent, children in dependencies.items()]}

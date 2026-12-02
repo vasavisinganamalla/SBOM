@@ -37,6 +37,8 @@ def investigation_html(report, reviews):
             sections.append(f'<li>{display(item.get("provider"))} · {display(observed)} · '
                             f'{display(source)}</li>')
         sections.append("</ul>")
+        if finding.get("reason"):
+            sections.append(f'<p>{display(finding["reason"])}</p>')
         for location in component.get("dependency_locations", []):
             sections.append(f"<p>Dependency location · <code>{display(location)}</code></p>")
         for site in finding["reachability"].get("symbol_evidence", []):
