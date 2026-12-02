@@ -7,6 +7,7 @@ from .analysis import METHODS, analyze, collect_findings
 from .context import repository_sbom
 from .features import FEATURE_SCHEMA_VERSION
 from .intelligence import sync
+from .nvd import import_feed
 
 DEFAULT_DATA = Path("data/cache")
 DEFAULT_MODEL = Path("artifacts/models/ranker.json")
@@ -28,6 +29,9 @@ def main():
     sub = parser.add_subparsers(dest="command", required=True)
     sync_args = sub.add_parser("sync-data")
     sync_args.add_argument("--data-dir", type=Path, default=DEFAULT_DATA)
+    nvd_args = sub.add_parser("import-nvd", help="Index a downloaded NVD CVE 2.0 feed")
+    nvd_args.add_argument("--feed", type=Path, required=True)
+    nvd_args.add_argument("--data-dir", type=Path, default=DEFAULT_DATA)
     health_args = sub.add_parser("snapshot-health", help="Collect package health from local Git history")
     health_args.add_argument("--repository", type=Path, required=True)
     health_args.add_argument("--purl", required=True)
@@ -45,6 +49,8 @@ def main():
     try:
         if args.command == "sync-data":
             sync(args.data_dir)
+        elif args.command == "import-nvd":
+            print(f"Read {import_feed(args.data_dir, args.feed)} CVE records")
         elif args.command == "snapshot-health":
             from .package_health import snapshot
 

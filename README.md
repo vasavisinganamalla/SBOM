@@ -34,6 +34,14 @@ pytest
 
 `sync-data` downloads OSV snapshots for npm and PyPI, CISA KEV, and FIRST EPSS. Subsequent scans work offline. Check the coverage count before interpreting an empty queue. It counts inventory entries with an ecosystem snapshot and a version, and does not guarantee advisory completeness.
 
+For additional severity evidence, download an [NVD CVE JSON 2.0 feed](https://nvd.nist.gov/vuln/data-feeds) and index the JSON or gzip file once.
+
+```sh
+python -m sbom_sentinel import-nvd --feed /path/to/nvdcve-2.0-recent.json.gz
+```
+
+OSV still determines affected package versions. NVD enriches those matched findings through CVE aliases, fills missing CVSS scores, and preserves its source and timestamp. Import the annual feeds for historical coverage.
+
 The API is intended for a trusted local user on loopback. `SENTINEL_DB`, `SENTINEL_DATA`, `SENTINEL_HEALTH`, `SENTINEL_MODEL`, and `SENTINEL_EVALUATION` configure local paths. The optional health JSON maps normalized package URLs to curated metadata and may include a verified package-to-module mapping in `python_import_name`. Use `--source` or `--repository` to collect Python and JavaScript package import evidence through the CLI.
 
 ## Feature engineering
