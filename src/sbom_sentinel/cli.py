@@ -28,6 +28,8 @@ def main():
     worker_args.add_argument("--once", action="store_true", help="Process at most one job and exit")
     sync_args = sub.add_parser("sync-data")
     sync_args.add_argument("--data-dir", type=Path, default=DEFAULT_DATA)
+    index_args = sub.add_parser("index-osv", help="Index local OSV ZIP snapshots for faster repeated scans")
+    index_args.add_argument("--data-dir", type=Path, default=DEFAULT_DATA)
     nvd_args = sub.add_parser("import-nvd", help="Index a downloaded NVD CVE 2.0 feed")
     nvd_args.add_argument("--feed", type=Path, required=True)
     nvd_args.add_argument("--data-dir", type=Path, default=DEFAULT_DATA)
@@ -61,6 +63,10 @@ def main():
             run(args.once)
         elif args.command == "sync-data":
             sync(args.data_dir)
+        elif args.command == "index-osv":
+            from .osv_index import build_index
+
+            print(json.dumps(build_index(args.data_dir), indent=2))
         elif args.command == "import-nvd":
             print(f"Read {import_feed(args.data_dir, args.feed)} CVE records")
         elif args.command == "snapshot-health":

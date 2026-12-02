@@ -23,7 +23,7 @@ The SQLite database keeps completed reports and review history. The dashboard qu
 
 ## Future engineering
 
-- **Security data.** The optional NVD index fills missing OSV CVSS values and keeps NVD metrics as evidence when OSV supplies a score. Add an OSV index, snapshot checksums, and explicit coverage reports for unsupported version ranges.
+- **Security data.** The optional NVD index fills missing OSV CVSS values. The optional OSV index selects matching archive entries and records their snapshot checksum. Missing or stale indexes fall back to reading the ZIP. Expand ecosystem matching and coverage reports for unsupported version ranges.
 - **Package health.** Local Git snapshots retain revision and history signals. Explicit public lookups snapshot registry releases, GitHub archival status, and OpenSSF Scorecard for later offline use. Bulk collection, freshness policies, and reproduction of the paper's exact ranking method remain future work.
 - **Reachability.** Python and JavaScript source analysis can include direct call sites for curated affected symbols. Interprocedural call graphs and runtime verification remain future work. See [static reachability](reachability_methodology.md).
 - **Operations.** The API enforces a 21 MiB request limit before processing uploads, and individual SBOMs have a 20 MiB limit. Browser tests cover the main local workflow. Authentication and access controls remain necessary for shared deployments.
