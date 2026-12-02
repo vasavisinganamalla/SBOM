@@ -71,10 +71,10 @@ pnpm dev
 ```
 
 1. Open the [dashboard](http://127.0.0.1:5173).
-2. Choose **New project**, enter a name, and upload the [sample SBOM](data/samples/cyclonedx-python-sample.json) or your own CycloneDX or SPDX JSON file.
+2. Click **New scan**. Choose **New project**, enter a name, and upload the [sample SBOM](data/samples/cyclonedx-python-sample.json) or your own CycloneDX or SPDX JSON file.
 3. Choose **Weighted baseline** and click **Run offline scan**.
 4. Select a finding to see its advisory evidence, dependency path, and ranking explanation. Open **Dependency graph** or **SBOM inventory** to explore the scan.
-5. Use **Export JSON**, **Export CSV**, or **Export HTML** to save the report. Scans with findings also support **Export OpenVEX**. Use **Human review** and **Export reviewed labels** if you are preparing a research dataset.
+5. Open **Reports** to export JSON, CSV, HTML, or OpenVEX. Use **Human review** in the evidence panel and **Export reviewed labels** in Reports to prepare a research dataset.
 
 The [interactive API reference](http://127.0.0.1:8000/docs) and [health endpoint](http://127.0.0.1:8000/api/v1/health) are available while the backend is running.
 
@@ -222,6 +222,7 @@ The report includes NDCG, precision and recall at 5 and 10, MAP, MRR, Kendall's 
 | #12 | `feat/12-hardening` | Streaming request limits and long-scan lease renewal |
 | #13 | `feat/13-offline-index` | Offline OSV package lookup and snapshot checksums |
 | #14 | `feat/14-baseline-ranking` | Versioned 100-point baseline with reachability, maintenance, and remediation contributions |
+| #15 | `feat/15-dashboard-redesign` | Project navigation, searchable investigations, evidence panel, and example workspace |
 
 If you have write access, branch from an up-to-date `main` and push the feature branch:
 
