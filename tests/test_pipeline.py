@@ -1,0 +1,79 @@
+import gzip
+import json
+from pathlib import Path
+from zipfile import ZipFile
+
+from fastapi.testclient import TestClient
+
+from sbom_sentinel.api.main import app
+from sbom_sentinel.ingestion import ingest
+from sbom_sentinel.intelligence import affected_version
+
+SAMPLE = Path(__file__).parents[1] / "data/samples/cyclonedx-python-sample.json"
+
+
+def test_offline_upload_scan_and_review(tmp_path, monkeypatch):
+    monkeypatch.setenv("SENTINEL_DATA", str(tmp_path))
+    monkeypatch.setenv("SENTINEL_DB", str(tmp_path / "test.sqlite"))
+    client = TestClient(app)
+    project = client.post("/api/v1/projects", json={"name": "checkout-api"}).json()["id"]
+    base = f"/api/v1/projects/{project}"
+    assert client.post(base + "/sbom", files={"file": ("invalid.json", b"[]")}).status_code == 422
+    upload = client.post(base + "/sbom", files={"file": ("sbom.json", SAMPLE.read_bytes())})
+    assert upload.status_code == 201
+    scan_input = {"sbom_id": upload.json()["id"]}
+    report = client.post(base + "/scans", json=scan_input).json()
+    assert report["summary"]["components_with_osv_coverage"] == 0
+    assert report["investigation_queue"] == []
+
+    advisory = {
+        "id": "TEST-001", "aliases": ["CVE-2000-0001"], "modified": "2025-01-01T00:00:00Z",
+        "affected": [{"package": {"ecosystem": "PyPI", "name": "urllib3"},
+                      "ranges": [{"type": "ECOSYSTEM", "events": [{"introduced": "0"}, {"fixed": "1.25"}]}]}],
+    }
+    with ZipFile(tmp_path / "PyPI.zip", "w") as archive:
+        archive.writestr("advisory.json", json.dumps(advisory))
+    (tmp_path / "kev.json").write_text(json.dumps({"vulnerabilities": [{"cveID": "CVE-2000-0001"}]}))
+    with gzip.open(tmp_path / "epss.csv.gz", "wt") as stream:
+        stream.write("#model_version:test\ncve,epss,percentile\nCVE-2000-0001,0.5,0.9\n")
+
+    scan = client.post(base + "/scans", json=scan_input)
+    assert scan.status_code == 201
+    report = scan.json()
+    finding, = report["investigation_queue"]
+    assert finding["rank"] == 1 and finding["urgent"]
+    assert finding["epss"] == 0.5 and finding["fixed_versions"] == ["1.25"]
+    assert finding["reachability"]["status"] == "unknown"
+    assert finding["component"]["dependency_path"] == ["checkout-api", "requests", "urllib3"]
+    path = f'/api/v1/findings/{finding["id"]}'
+    assert len(client.get(path + "/evidence").json()) == 3
+    assert client.get(path + "/explanation").json()["contributions"]["CISA KEV"] == 20
+    assert client.post(path + "/feedback", json={"priority": 3, "note": "Reviewed"}).status_code == 201
+    exported = client.get(f'/api/v1/scans/{report["scan_id"]}/reports')
+    assert exported.json()["investigation_queue"] == [finding]
+
+
+def test_spdx_relationships():
+    document = {
+        "spdxVersion": "SPDX-2.3", "SPDXID": "SPDXRef-DOCUMENT",
+        "packages": [{"SPDXID": ref, "name": ref} for ref in ("root", "dependency", "detached")],
+        "relationships": [
+            {"spdxElementId": "SPDXRef-DOCUMENT", "relatedSpdxElement": "root", "relationshipType": "DESCRIBES"},
+            {"spdxElementId": "dependency", "relatedSpdxElement": "root", "relationshipType": "DEPENDENCY_OF"},
+        ],
+    }
+    format_, inventory, graph = ingest(document)
+    indexed = {component["ref"]: component for component in inventory}
+    assert format_ == "SPDX"
+    assert graph["edges"] == [{"source": "root", "target": "dependency"}]
+    assert indexed["dependency"]["is_direct_dependency"] is True
+    assert indexed["detached"]["is_direct_dependency"] is None
+
+
+def test_version_boundaries_and_fixed_version():
+    affected = {"versions": ["1.2.0"], "ranges": [
+        {"type": "SEMVER", "events": [{"introduced": "1.1.0"}, {"fixed": "1.3.0"}]}
+    ]}
+    assert affected_version("npm", "1.1.0", affected) == (True, "1.3.0")
+    assert affected_version("npm", "1.2.0", affected) == (True, "1.3.0")
+    assert affected_version("npm", "1.3.0", affected) == (False, None)

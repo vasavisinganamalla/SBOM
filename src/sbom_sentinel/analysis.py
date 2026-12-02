@@ -1,0 +1,96 @@
+"""Assemble evidence, modeling features, and the investigation queue."""
+from hashlib import sha256
+from uuid import uuid4
+
+from .context import python_imports
+from .ingestion import ingest
+from .intelligence import match
+
+FEATURES = ("cvss", "epss", "epss_percentile", "known_exploited", "dependency_depth",
+            "is_direct_dependency", "fix_available", "contributors", "days_since_last_commit",
+            "commits_last_90_days", "repository_archived", "lines_of_code", "scorecard_score")
+METHODS = ("baseline", "cvss", "rank_sum", "ml")
+
+
+def rank(findings, method="baseline", model_path=None):
+    if method not in METHODS:
+        raise ValueError("Unknown ranking method")
+    if method == "ml":
+        from .ml import predict
+
+        predictions = predict(findings, model_path)
+    else:
+        predictions = []
+    if method == "rank_sum":
+        # Percentile ranks within this scan; mean tied positions share a rank.
+        fields = {"contributors": -1, "days_since_last_commit": 1, "commits_last_90_days": -1,
+                  "repository_archived": 1, "lines_of_code": 1}
+        distributions = {key: sorted(direction * f["features"][key] for f in findings
+                                     if f["features"][key] is not None)
+                         for key, direction in fields.items()}
+    for index, item in enumerate(findings):
+        f = item["features"]
+        contributions = {"CVSS severity": 2.5 * (f["cvss"] or 0),
+                         "EPSS probability": 20 * (f["epss"] or 0),
+                         "CISA KEV": 20 * bool(f["known_exploited"]),
+                         "Dependency exposure": (5 / f["dependency_depth"]
+                                                 if f["dependency_depth"] else 0)}
+        bias = None
+        if method == "cvss":
+            contributions = {"CVSS severity": f["cvss"] or 0}
+        elif method == "rank_sum":
+            contributions = {}
+            for key, direction in fields.items():
+                if f[key] is None:
+                    continue
+                values = distributions[key]
+                value = direction * f[key]
+                contributions[key] = 100 * (sum(v < value for v in values)
+                                            + sum(v == value for v in values) / 2) / len(values)
+        elif method == "ml":
+            contributions, bias = predictions[index]
+        score = sum(contributions.values()) + (bias or 0)
+        if method == "rank_sum" and contributions:
+            score /= len(contributions)
+            contributions = {key: value / len(contributions) for key, value in contributions.items()}
+        urgent = f["known_exploited"] is True or (method == "baseline" and score >= 70)
+        item.update(priority_score=round(score, 4), urgent=urgent, requires_human_review=True,
+                    explanation=contributions, explanation_base_value=bias,
+                    recommended_action=("Investigate now" if urgent else "Verify exposure"))
+    findings.sort(key=lambda f: (-int(f["known_exploited"] is True), -f["priority_score"],
+                                 f["advisory_id"], f["component"]["ref"]))
+    for position, item in enumerate(findings, 1):
+        item["rank"] = position
+    return findings
+
+
+def analyze(document, directory, project="Local project", method="baseline", model_path=None,
+            health=None, source=None):
+    format_, inventory, graph = ingest(document)
+    findings, coverage = match(directory, inventory)
+    imports = python_imports(source) if source else {}
+    scan_id = uuid4().hex
+    for item in findings:
+        row = item["component"]
+        item["id"] = sha256(f'{scan_id}:{row["ref"]}:{item["advisory_id"]}'.encode()).hexdigest()[:24]
+        item["reachability"] = {"status": "unknown", "confidence": None}
+        health_record = (health or {}).get(row["purl"], {})
+        item["package_health"] = health_record
+        module = health_record.get("python_import_name")
+        if row["ecosystem"] == "PyPI" and module in imports:
+            item["reachability"] = {"status": "potentially_reachable", "confidence": None,
+                                    "evidence": imports[module]}
+        item["features"] = {key: item.get(key, row.get(key, health_record.get(key))) for key in FEATURES}
+        item["features"]["fix_available"] = True if item["fixed_versions"] else None
+        score = item["cvss"]
+        item["severity"] = ("UNKNOWN" if score is None else "CRITICAL" if score >= 9 else
+                            "HIGH" if score >= 7 else "MEDIUM" if score >= 4 else
+                            "LOW" if score else "NONE")
+    rank(findings, method, model_path)
+    return {"project": project, "scan_id": scan_id, "demo_mode": False, "sbom_format": format_,
+            "ranking_method": method, "ranking_version": "0.1.0", "sources": coverage,
+            "summary": {"total_components": len(inventory), "total_findings": len(findings),
+                        "urgent_findings": sum(f["urgent"] for f in findings),
+                        "components_with_osv_coverage": sum(
+                            bool(c["version"]) and f'{c["ecosystem"]}.zip' in coverage for c in inventory)},
+            "components": inventory, "graph": graph, "investigation_queue": findings}

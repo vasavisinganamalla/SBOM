@@ -1,0 +1,183 @@
+"""Local REST API and SQLite persistence."""
+import json
+import os
+import sqlite3
+from contextlib import contextmanager
+from pathlib import Path
+from uuid import uuid4
+
+from fastapi import FastAPI, HTTPException, UploadFile
+from fastapi.responses import Response
+from pydantic import BaseModel, Field
+
+from ..analysis import METHODS, analyze
+from ..cli import DEFAULT_DATA, DEFAULT_MODEL
+from ..ingestion import MAX_UPLOAD, ingest
+
+app = FastAPI(title="SBOM Sentinel", version="0.1.0")
+PREFIX = "/api/v1"
+
+
+@contextmanager
+def db():
+    path = Path(os.getenv("SENTINEL_DB", "data/sentinel.sqlite"))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path)
+    conn.row_factory = sqlite3.Row
+    try:
+        conn.execute("PRAGMA foreign_keys=ON")
+        conn.executescript("""
+            CREATE TABLE IF NOT EXISTS projects (id TEXT PRIMARY KEY, name TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS sboms (id TEXT PRIMARY KEY, project_id TEXT NOT NULL
+                REFERENCES projects(id), body TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS scans (id TEXT PRIMARY KEY, project_id TEXT NOT NULL
+                REFERENCES projects(id), report TEXT NOT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+            CREATE TABLE IF NOT EXISTS findings (id TEXT PRIMARY KEY, scan_id TEXT NOT NULL
+                REFERENCES scans(id), body TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS feedback (id TEXT PRIMARY KEY, finding_id TEXT NOT NULL
+                REFERENCES findings(id), priority INTEGER NOT NULL, note TEXT NOT NULL,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP);
+        """)
+        with conn:
+            yield conn
+    finally:
+        conn.close()
+
+
+def get_row(sql, args):
+    with db() as conn:
+        row = conn.execute(sql, args).fetchone()
+    if row is None:
+        raise HTTPException(404, "Record not found")
+    return row
+
+
+class Project(BaseModel):
+    name: str = Field(min_length=1, max_length=120, pattern=r"\S")
+
+
+class Scan(BaseModel):
+    sbom_id: str
+    ranker: str = "baseline"
+
+
+class Feedback(BaseModel):
+    priority: int = Field(ge=0, le=3, strict=True)
+    note: str = Field(min_length=1, max_length=2000)
+
+
+@app.get(PREFIX + "/health")
+def health():
+    with db() as conn:
+        conn.execute("SELECT 1").fetchone()
+    return {"status": "ok"}
+
+
+@app.get(PREFIX + "/projects")
+def projects():
+    with db() as conn:
+        return [dict(row) for row in conn.execute("SELECT * FROM projects ORDER BY name, id")]
+
+
+@app.post(PREFIX + "/projects", status_code=201)
+def create_project(project: Project):
+    result = {"id": uuid4().hex, "name": project.name.strip()}
+    with db() as conn:
+        conn.execute("INSERT INTO projects VALUES (:id, :name)", result)
+    return result
+
+
+@app.post(PREFIX + "/projects/{project_id}/sbom", status_code=201)
+def upload(project_id: str, file: UploadFile):
+    get_row("SELECT id FROM projects WHERE id=?", (project_id,))
+    raw = file.file.read(MAX_UPLOAD + 1)
+    if len(raw) > MAX_UPLOAD:
+        raise HTTPException(413, "SBOM exceeds 20 MiB")
+    try:
+        document = json.loads(raw)
+        ingest(document)
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError) as error:
+        raise HTTPException(422, f"Invalid SBOM: {error}") from error
+    sbom_id = uuid4().hex
+    with db() as conn:
+        conn.execute("INSERT INTO sboms VALUES (?, ?, ?)", (sbom_id, project_id, json.dumps(document)))
+    return {"id": sbom_id}
+
+
+@app.get(PREFIX + "/projects/{project_id}/scans")
+def list_scans(project_id: str):
+    get_row("SELECT id FROM projects WHERE id=?", (project_id,))
+    with db() as conn:
+        return [dict(row) for row in conn.execute(
+            "SELECT id, created_at FROM scans WHERE project_id=? ORDER BY created_at DESC, rowid DESC",
+            (project_id,))]
+
+
+@app.post(PREFIX + "/projects/{project_id}/scans", status_code=201)
+def create_scan(project_id: str, request: Scan):
+    if request.ranker not in METHODS:
+        raise HTTPException(422, "Unknown ranking method")
+    row = get_row("SELECT sboms.body, projects.name FROM sboms JOIN projects ON projects.id=sboms.project_id "
+                  "WHERE sboms.project_id=? AND sboms.id=?", (project_id, request.sbom_id))
+    try:
+        health_path = os.getenv("SENTINEL_HEALTH")
+        package_health = json.loads(Path(health_path).read_bytes()) if health_path else None
+        result = analyze(json.loads(row["body"]), Path(os.getenv("SENTINEL_DATA", str(DEFAULT_DATA))),
+                         row["name"], request.ranker,
+                         Path(os.getenv("SENTINEL_MODEL", str(DEFAULT_MODEL))), package_health)
+    except (ValueError, ImportError) as error:
+        raise HTTPException(422, str(error)) from error
+    with db() as conn:
+        conn.execute("INSERT INTO scans (id, project_id, report) VALUES (?, ?, ?)",
+                     (result["scan_id"], project_id, json.dumps(result)))
+        conn.executemany("INSERT INTO findings VALUES (?, ?, ?)",
+                         [(f["id"], result["scan_id"], json.dumps(f)) for f in result["investigation_queue"]])
+    return result
+
+
+@app.get(PREFIX + "/scans/{scan_id}")
+def scan(scan_id: str):
+    row = get_row("SELECT report, created_at FROM scans WHERE id=?", (scan_id,))
+    return {**json.loads(row["report"]), "status": "completed", "created_at": row["created_at"]}
+
+
+@app.get(PREFIX + "/scans/{scan_id}/{view}")
+def scan_view(scan_id: str, view: str):
+    result = scan(scan_id)
+    keys = {"components": "components", "graph": "graph", "rankings": "investigation_queue",
+            "vulnerabilities": "investigation_queue"}
+    if view == "reports":
+        return Response(json.dumps(result, indent=2), media_type="application/json",
+                        headers={"Content-Disposition": 'attachment; filename="sentinel-report.json"'})
+    if view not in keys:
+        raise HTTPException(404, "Unknown scan view")
+    return result[keys[view]]
+
+
+@app.get(PREFIX + "/findings/{finding_id}/evidence")
+def evidence(finding_id: str):
+    return json.loads(get_row("SELECT body FROM findings WHERE id=?", (finding_id,))["body"])["evidence"]
+
+
+@app.get(PREFIX + "/findings/{finding_id}/explanation")
+def explanation(finding_id: str):
+    finding = json.loads(get_row("SELECT body FROM findings WHERE id=?", (finding_id,))["body"])
+    return {"contributions": finding["explanation"], "base_value": finding["explanation_base_value"]}
+
+
+@app.post(PREFIX + "/findings/{finding_id}/feedback", status_code=201)
+def feedback(finding_id: str, review: Feedback):
+    get_row("SELECT id FROM findings WHERE id=?", (finding_id,))
+    review_id = uuid4().hex
+    with db() as conn:
+        conn.execute("INSERT INTO feedback (id, finding_id, priority, note) VALUES (?, ?, ?, ?)",
+                     (review_id, finding_id, review.priority, review.note))
+    return {"id": review_id}
+
+
+@app.get(PREFIX + "/models/evaluation")
+def model_evaluation():
+    path = Path(os.getenv("SENTINEL_EVALUATION", "artifacts/metrics/evaluation.json"))
+    if not path.is_file():
+        raise HTTPException(404, "No reviewed model evaluation is available")
+    return json.loads(path.read_bytes())
