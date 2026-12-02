@@ -25,7 +25,7 @@ The SQLite database keeps completed reports and review history. The dashboard qu
 
 - **Security data.** The optional NVD index fills missing OSV CVSS values and keeps NVD metrics as evidence when OSV supplies a score. Add an OSV index, snapshot checksums, and explicit coverage reports for unsupported version ranges.
 - **Package health.** Local Git snapshots retain revision and history signals. Explicit public lookups snapshot registry releases, GitHub archival status, and OpenSSF Scorecard for later offline use. Bulk collection, freshness policies, and reproduction of the paper's exact ranking method remain future work.
-- **Reachability.** Extend Python and JavaScript package import evidence with affected-symbol matching and bounded call graphs. Preserve scope and uncertainty with every result.
+- **Reachability.** Python and JavaScript source analysis can include direct call sites for curated affected symbols. Interprocedural call graphs and runtime verification remain future work. See [static reachability](reachability_methodology.md).
 - **Operations.** Add worker lease renewal, browser workflow tests, stronger upload limits, and authentication before supporting shared deployments.
 - **Research.** Collect independent human reviews across projects and dates. Record reviewer agreement and compare the trained model with the baselines on held-out projects. Publish model artifacts and results only after validation.
 - **Reporting.** HTML exports include evidence sources and the latest review priority. OpenVEX exports preserve uncertainty as `under_investigation`. Add a separate applicability review before exporting stronger VEX claims, and keep a history of ranking policies and source snapshots.

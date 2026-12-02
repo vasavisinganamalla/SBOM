@@ -6,6 +6,7 @@ from .context import javascript_imports, python_imports
 from .features import FEATURE_SCHEMA_VERSION, build_features
 from .ingestion import ingest
 from .intelligence import match
+from .reachability import javascript_calls, python_calls
 
 METHODS = ("baseline", "cvss", "rank_sum", "ml")
 
@@ -70,6 +71,8 @@ def collect_findings(document, directory, health=None, source=None):
     python_evidence = python_imports(source) if source else {}
     npm_evidence = javascript_imports(source) if source else {}
     scan_id = uuid4().hex
+    symbols = {"PyPI": set(), "npm": set()}
+    mapped_symbols = []
     for item in findings:
         row = item["component"]
         item["id"] = sha256(f'{scan_id}:{row["ref"]}:{item["advisory_id"]}'.encode()).hexdigest()[:24]
@@ -92,6 +95,24 @@ def collect_findings(document, directory, health=None, source=None):
         if references:
             item["reachability"] = {"status": "potentially_reachable", "confidence": None,
                                     "evidence": references}
+        symbol_map = health_record.get("advisory_symbols", {})
+        matched_symbols = set()
+        if isinstance(symbol_map, dict):
+            for advisory in item["aliases"]:
+                configured = symbol_map.get(advisory)
+                if isinstance(configured, list):
+                    matched_symbols.update(symbol for symbol in configured if isinstance(symbol, str))
+        mapped_symbols.append(matched_symbols)
+        symbols[row["ecosystem"]].update(matched_symbols)
+    calls = {
+        "PyPI": python_calls(source, symbols["PyPI"]) if source else {},
+        "npm": javascript_calls(source, symbols["npm"]) if source else {},
+    }
+    for item, matched_symbols in zip(findings, mapped_symbols, strict=True):
+        ecosystem = item["component"]["ecosystem"]
+        call_sites = [site for symbol in sorted(matched_symbols) for site in calls[ecosystem].get(symbol, [])]
+        if call_sites:
+            item["reachability"].update(status="potentially_reachable", symbol_evidence=call_sites)
         item["features"] = build_features(item)
         score = item["cvss"]
         item["severity"] = ("UNKNOWN" if score is None else "CRITICAL" if score >= 9 else

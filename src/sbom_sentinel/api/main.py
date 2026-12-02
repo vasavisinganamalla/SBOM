@@ -96,7 +96,7 @@ def create_scan(project_id: str, request: Scan):
     row = get_row("SELECT sboms.body, projects.name FROM sboms JOIN projects ON projects.id=sboms.project_id "
                   "WHERE sboms.project_id=? AND sboms.id=?", (project_id, request.sbom_id))
     try:
-        result = analyze_upload(row["body"], row["name"], request.ranker)
+        result = analyze_upload(row["body"], row["name"], request.ranker, project_id)
     except (ValueError, ImportError) as error:
         raise HTTPException(422, str(error)) from error
     with db() as conn:

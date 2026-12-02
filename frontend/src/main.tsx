@@ -9,7 +9,8 @@ type Component = { ref: string; name: string; version: string | null; purl: stri
 type Finding = {
   id: string; rank: number; component: Component; advisory_id: string; severity: string;
   priority_score: number; urgent: boolean; known_exploited: boolean | null; recommended_action: string;
-  reachability: { status: string }; explanation: Record<string, number>; explanation_base_value: number | null;
+  reachability: { status: string; symbol_evidence?: { file: string; line: number; symbol: string }[] };
+  explanation: Record<string, number>; explanation_base_value: number | null;
   fixed_versions: string[];
   evidence: { provider: string; id?: string; ids?: string[]; source?: string; url?: string;
     updated_at?: string; snapshot_downloaded_at?: string; snapshot_imported_at?: string; snapshot_collected_at?: string }[];
@@ -222,6 +223,10 @@ function App() {
               {Object.entries(finding.explanation).map(([label, score]) => <div key={label}><dt>{label}</dt><dd>{score.toFixed(3)}</dd></div>)}</dl>
             <h3>Dependency path</h3><p>{finding.component.dependency_path.join(' → ') || 'Unknown'}</p>
             <h3>Reachability</h3><p>{finding.reachability.status.replaceAll('_', ' ')}</p>
+            {finding.reachability.symbol_evidence?.length ? <ul>
+              {finding.reachability.symbol_evidence.map(site =>
+                <li key={`${site.file}:${site.line}:${site.symbol}`}>{site.symbol} · {site.file}:{site.line}</li>)}
+            </ul> : null}
             <h3>Package health</h3><dl>{Object.entries(finding.package_health).map(([key, value]) =>
               <div key={key}><dt>{key.replaceAll('_', ' ')}</dt><dd>{String(value ?? 'Unknown')}</dd></div>)}</dl>
             {Object.keys(finding.package_health).length === 0 && <p>Unknown</p>}

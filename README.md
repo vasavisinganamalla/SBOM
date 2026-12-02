@@ -160,6 +160,7 @@ Set these environment variables **before** starting the API. Paths are relative 
 | `SENTINEL_DB` | `data/sentinel.sqlite` | Projects, scans, findings, and reviews |
 | `SENTINEL_DATA` | `data/cache` | Advisory snapshots and optional NVD index. For CLI commands, use `--data-dir` to select a different directory. |
 | `SENTINEL_HEALTH` | Unset | Optional package-health JSON |
+| `SENTINEL_SOURCE_MAP` | Unset | Optional operator-controlled JSON mapping project IDs to absolute local source directories. Set it on the worker for dashboard scans. |
 | `SENTINEL_MODEL` | `artifacts/models/ranker.json` | Model used by the dashboard's XGBoost ranker. The CLI accepts `--model`. |
 | `SENTINEL_EVALUATION` | `artifacts/metrics/evaluation.json` | Report shown in **Model evaluation** |
 
@@ -216,6 +217,7 @@ The report includes NDCG, precision and recall at 5 and 10, MAP, MRR, Kendall's 
 | #08 | `feat/08-local-deployment` | Docker Compose, continuous integration, and a browser workflow test |
 | #09 | `feat/09-package-health` | Public release, GitHub, and OpenSSF metadata snapshots |
 | #10 | `feat/10-research-datasets` | Reviewed dataset validation, temporal splitting, and reproducibility manifest |
+| #11 | `feat/11-symbol-evidence` | Curated Python and JavaScript affected-symbol call sites |
 
 If you have write access, branch from an up-to-date `main` and push the feature branch:
 
