@@ -43,3 +43,16 @@ def test_expired_owner_cannot_overwrite_reclaimed_job(tmp_path, monkeypatch):
     assert job_queue.finish(current, error="current failure")
     job = client.get(f"/api/v1/jobs/{job_id}").json()
     assert job["status"] == "failed" and job["attempts"] == 2 and job["error"] == "current failure"
+
+
+def test_live_claim_can_extend_its_deadline(tmp_path, monkeypatch):
+    client, _, job_id = enqueue_scan(tmp_path, monkeypatch)
+    lease = job_queue.LEASE_SECONDS
+    monkeypatch.setattr(job_queue, "time", lambda: 1)
+    owner = job_queue.claim()
+    monkeypatch.setattr(job_queue, "time", lambda: lease // 2)
+    assert job_queue.renew(owner)
+    monkeypatch.setattr(job_queue, "time", lambda: lease + 1)
+    assert job_queue.claim() is None
+    assert job_queue.finish(owner, error="test completion")
+    assert client.get(f"/api/v1/jobs/{job_id}").json()["attempts"] == 1

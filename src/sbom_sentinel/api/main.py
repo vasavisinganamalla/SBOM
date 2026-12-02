@@ -15,8 +15,10 @@ from ..services.scans import analyze_upload, save_scan
 from ..workers.job_queue import enqueue, job_status
 from ..ingestion import MAX_UPLOAD, ingest
 from ..reports import investigation_csv, investigation_html, investigation_vex
+from .middleware import RequestBodyLimit
 
 app = FastAPI(title="SBOM Sentinel", version="0.1.0")
+app.add_middleware(RequestBodyLimit)
 PREFIX = "/api/v1"
 
 
