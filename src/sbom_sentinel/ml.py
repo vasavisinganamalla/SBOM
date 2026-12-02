@@ -5,27 +5,8 @@ from datetime import date
 from pathlib import Path
 
 from .analysis import rank
+from .datasets import groups
 from .features import FEATURES, LEGACY_FEATURES, normalize_features
-
-
-def groups(path):
-    result = defaultdict(list)
-    for line in Path(path).read_text().splitlines():
-        if not line.strip():
-            continue
-        row = json.loads(line)
-        if row.get("label_source") != "human_review" or type(row.get("priority_label")) is not int or not 0 <= row["priority_label"] <= 3:
-            raise ValueError("Each row requires a human_review label from 0 through 3")
-        date.fromisoformat(row["snapshot_date"])
-        result[row["project_id"], row["scan_id"], row["snapshot_date"]].append(row)
-    seen = set()
-    for (project, scan, _), rows in result.items():
-        if (project, scan) in seen or len({row["finding_id"] for row in rows}) != len(rows):
-            raise ValueError("Duplicate finding ID or inconsistent scan dates")
-        seen.add((project, scan))
-    if not result:
-        raise ValueError("No reviewed findings supplied")
-    return result
 
 
 def matrix(rows, features=FEATURES):

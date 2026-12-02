@@ -44,6 +44,11 @@ def main():
     analyze_args.add_argument("--model", type=Path, default=DEFAULT_MODEL)
     feature_args = sub.add_parser("extract-features", help="Write unranked, unlabeled JSONL feature rows")
     add_scan_inputs(feature_args)
+    split_args = sub.add_parser("split-labels", help="Prepare project-separated training and evaluation files")
+    split_args.add_argument("--labels", type=Path, required=True)
+    split_args.add_argument("--output-dir", type=Path, required=True)
+    split_args.add_argument("--cutoff", required=True, help="Last accepted training date (YYYY-MM-DD)")
+    split_args.add_argument("--evaluation-project", action="append", required=True, help="Held-out project ID")
     for command in ("train", "evaluate"):
         model_args = sub.add_parser(command)
         model_args.add_argument("--labels", type=Path, required=True)
@@ -87,6 +92,10 @@ def main():
                         "purl": component["purl"], "ecosystem": component["ecosystem"],
                         "feature_schema_version": FEATURE_SCHEMA_VERSION, "features": finding["features"],
                     }, allow_nan=False))
+        elif args.command == "split-labels":
+            from .datasets import split_labels
+
+            print(json.dumps(split_labels(args.labels, args.output_dir, args.cutoff, args.evaluation_project), indent=2))
         else:
             from .ml import evaluate, train
 

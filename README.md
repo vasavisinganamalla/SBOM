@@ -141,6 +141,7 @@ Run these from the repository root. Use `python -m sbom_sentinel --help` to list
 | `python -m sbom_sentinel snapshot-health --repository /path/to/package --purl 'pkg:pypi/urllib3@1.24.1'` | Print maintenance metadata from the selected package checkout. Use the revision that corresponds to the SBOM version. |
 | `python -m sbom_sentinel snapshot-registry --purl 'pkg:pypi/urllib3@1.24.1'` | Collect public release metadata. Add `--github owner/name` for archived status and OpenSSF Scorecard data, or `--local-repository` to include Git history. |
 | `python -m sbom_sentinel extract-features --offline --sbom my-sbom.json --project checkout-api` | Print one unlabeled JSONL row per matched finding. |
+| `python -m sbom_sentinel split-labels --help` | Prepare project-separated training and evaluation files and a split manifest. |
 | `python -m sbom_sentinel train --labels training.jsonl` | Train an XGBoost ranker from reviewed findings. |
 | `python -m sbom_sentinel evaluate --labels evaluation.jsonl` | Compare a trained model and the baselines on held-out findings. |
 
@@ -181,11 +182,19 @@ The [feature schema](docs/feature_engineering.md) documents the 51 fields, their
 
 To train a model, install the ML extra and obtain two reviewed JSONL datasets. The dashboard's **Export reviewed labels** action exports the latest priority and saved scan features for each reviewed finding. Training and evaluation each use reviewed priorities from 0 to 3. Evaluation requires different projects and scan dates later than the training set.
 
+To split a combined reviewed file, choose a cutoff and the project IDs to hold out. The output directory must be new. Add another `--evaluation-project` for each extra project.
+
+```sh
+python -m sbom_sentinel split-labels --labels reviewed.jsonl --output-dir artifacts/split --cutoff 2025-12-31 --evaluation-project HELD_OUT_PROJECT_ID
+```
+
+The split manifest records dates, excluded rows, group counts, and hashes for both datasets. Use the generated files in the training commands below.
+
 ```sh
 python -m pip install -e ".[ml]"
-python -m sbom_sentinel train --labels training.jsonl
+python -m sbom_sentinel train --labels artifacts/split/training.jsonl
 python -c "from pathlib import Path; Path('artifacts/metrics').mkdir(parents=True, exist_ok=True)"
-python -m sbom_sentinel evaluate --labels evaluation.jsonl > artifacts/metrics/evaluation.json
+python -m sbom_sentinel evaluate --labels artifacts/split/evaluation.jsonl > artifacts/metrics/evaluation.json
 python -m sbom_sentinel analyze --offline --sbom my-sbom.json --ranker ml
 ```
 
@@ -206,6 +215,7 @@ The report includes NDCG, precision and recall at 5 and 10, MAP, MRR, Kendall's 
 | #07 | `feat/07-report-exports` | Standalone HTML reports and OpenVEX exports |
 | #08 | `feat/08-local-deployment` | Docker Compose, continuous integration, and a browser workflow test |
 | #09 | `feat/09-package-health` | Public release, GitHub, and OpenSSF metadata snapshots |
+| #10 | `feat/10-research-datasets` | Reviewed dataset validation, temporal splitting, and reproducibility manifest |
 
 If you have write access, branch from an up-to-date `main` and push the feature branch:
 
