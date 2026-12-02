@@ -13,11 +13,11 @@ from urllib.request import urlopen
 from zipfile import BadZipFile, ZipFile
 
 from cvss import CVSS2, CVSS3, CVSS4
-from packaging.utils import canonicalize_name
 from packaging.version import Version
 from semver import Version as SemVer
 
 from .nvd import INDEX_NAME, enrich
+from .osv_index import ECOSYSTEMS, indexed_members, package_key
 
 FEEDS = {
     "npm.zip": "https://osv-vulnerabilities.storage.googleapis.com/npm/all.zip",
@@ -59,10 +59,6 @@ def sync(directory):
     if failed:
         raise RuntimeError("Some snapshots could not be refreshed. Previous files are preserved.\n"
                            + "\n".join(failed))
-
-
-def package_key(ecosystem, name):
-    return canonicalize_name(name) if ecosystem == "PyPI" else name.lower()
 
 
 def affected_version(ecosystem, version, affected):
@@ -121,12 +117,15 @@ def match(directory, inventory):
                       datetime.fromtimestamp((directory / name).stat().st_mtime, UTC).isoformat()}
                 for name, url in FEEDS.items() if (directory / name).is_file()}
     candidates = {}
-    for ecosystem in ("npm", "PyPI"):
+    for ecosystem in ECOSYSTEMS:
         file = directory / f"{ecosystem}.zip"
-        if file.name not in coverage or not any(key[0] == ecosystem for key in wanted):
+        wanted_packages = {name for (target, name) in wanted if target == ecosystem}
+        if file.name not in coverage or not wanted_packages:
             continue
-        with ZipFile(file) as archive:
-            for name in archive.namelist():
+        with file.open("rb") as snapshot, ZipFile(snapshot) as archive:
+            members, provenance = indexed_members(directory, ecosystem, snapshot, wanted_packages)
+            coverage[file.name].update(provenance)
+            for name in archive.namelist() if members is None else members:
                 if not name.endswith(".json"):
                     continue
                 advisory = json.loads(archive.read(name))

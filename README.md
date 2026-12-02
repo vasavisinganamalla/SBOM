@@ -134,6 +134,7 @@ Run these from the repository root. Use `python -m sbom_sentinel --help` to list
 | Command | Purpose |
 | --- | --- |
 | `python -m sbom_sentinel sync-data` | Refresh OSV, CISA KEV, and FIRST EPSS snapshots. |
+| `python -m sbom_sentinel index-osv` | Build an optional local lookup index for faster repeated scans. Rebuild after refreshing OSV. |
 | `python -m sbom_sentinel worker` | Process queued dashboard scans. Use `--once` to process at most one job. |
 | `python -m sbom_sentinel analyze --offline --sbom my-sbom.json` | Analyze a JSON SBOM and print a report. |
 | `python -m sbom_sentinel analyze --offline --repository /path/to/checkout` | Generate a CycloneDX SBOM with Syft and analyze the local checkout. |
@@ -219,6 +220,7 @@ The report includes NDCG, precision and recall at 5 and 10, MAP, MRR, Kendall's 
 | #10 | `feat/10-research-datasets` | Reviewed dataset validation, temporal splitting, and reproducibility manifest |
 | #11 | `feat/11-symbol-evidence` | Curated Python and JavaScript affected-symbol call sites |
 | #12 | `feat/12-hardening` | Streaming request limits and long-scan lease renewal |
+| #13 | `feat/13-offline-index` | Offline OSV package lookup and snapshot checksums |
 
 If you have write access, branch from an up-to-date `main` and push the feature branch:
 
