@@ -4,14 +4,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from .analysis import METHODS, analyze, collect_findings
+from .config import DEFAULT_DATA, DEFAULT_MODEL
 from .context import repository_sbom
 from .features import FEATURE_SCHEMA_VERSION
 from .intelligence import sync
 from .nvd import import_feed
-
-DEFAULT_DATA = Path("data/cache")
-DEFAULT_MODEL = Path("artifacts/models/ranker.json")
-
 
 def add_scan_inputs(command):
     inputs = command.add_mutually_exclusive_group(required=True)
@@ -27,6 +24,8 @@ def add_scan_inputs(command):
 def main():
     parser = argparse.ArgumentParser(prog="sbom-sentinel")
     sub = parser.add_subparsers(dest="command", required=True)
+    worker_args = sub.add_parser("worker", help="Process queued dashboard scans")
+    worker_args.add_argument("--once", action="store_true", help="Process at most one job and exit")
     sync_args = sub.add_parser("sync-data")
     sync_args.add_argument("--data-dir", type=Path, default=DEFAULT_DATA)
     nvd_args = sub.add_parser("import-nvd", help="Index a downloaded NVD CVE 2.0 feed")
@@ -47,7 +46,11 @@ def main():
         model_args.add_argument("--model", type=Path, default=DEFAULT_MODEL)
     args = parser.parse_args()
     try:
-        if args.command == "sync-data":
+        if args.command == "worker":
+            from .workers.scan_worker import run
+
+            run(args.once)
+        elif args.command == "sync-data":
             sync(args.data_dir)
         elif args.command == "import-nvd":
             print(f"Read {import_feed(args.data_dir, args.feed)} CVE records")
