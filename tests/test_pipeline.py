@@ -1,4 +1,6 @@
+import csv
 import gzip
+from io import StringIO
 import json
 from pathlib import Path
 from zipfile import ZipFile
@@ -16,7 +18,7 @@ def test_offline_upload_scan_and_review(tmp_path, monkeypatch):
     monkeypatch.setenv("SENTINEL_DATA", str(tmp_path))
     monkeypatch.setenv("SENTINEL_DB", str(tmp_path / "test.sqlite"))
     client = TestClient(app)
-    project = client.post("/api/v1/projects", json={"name": "checkout-api"}).json()["id"]
+    project = client.post("/api/v1/projects", json={"name": "=checkout-api"}).json()["id"]
     base = f"/api/v1/projects/{project}"
     assert client.post(base + "/sbom", files={"file": ("invalid.json", b"[]")}).status_code == 422
     upload = client.post(base + "/sbom", files={"file": ("sbom.json", SAMPLE.read_bytes())})
@@ -56,6 +58,12 @@ def test_offline_upload_scan_and_review(tmp_path, monkeypatch):
     assert label["project_id"] == project and label["features"] == finding["features"]
     exported = client.get(f'/api/v1/scans/{report["scan_id"]}/reports')
     assert exported.json()["investigation_queue"] == [finding]
+    exported_csv = client.get(f'/api/v1/scans/{report["scan_id"]}/reports?format=csv')
+    exported_row, = csv.DictReader(StringIO(exported_csv.text))
+    assert exported_csv.headers["content-type"].startswith("text/csv")
+    assert exported_row["project"] == "'=checkout-api"
+    assert exported_row["advisory_id"] == finding["advisory_id"]
+    assert json.loads(exported_row["evidence"]) == finding["evidence"]
 
 
 def test_spdx_relationships():

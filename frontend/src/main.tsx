@@ -134,7 +134,8 @@ function App() {
     <main>
       <header><div><p className="context">{scan?.project ?? 'Local workspace'}</p><h1>{view}</h1></div>
         {scan && <div className="exports">
-          <a className="secondary" href={`/api/v1/scans/${scan.scan_id}/reports`}>Export report</a>
+          <a className="secondary" href={`/api/v1/scans/${scan.scan_id}/reports`}>Export JSON</a>
+          <a className="secondary" href={`/api/v1/scans/${scan.scan_id}/reports?format=csv`}>Export CSV</a>
           <a className="secondary" href={`/api/v1/scans/${scan.scan_id}/labels`}>Export reviewed labels</a>
         </div>}
       </header>

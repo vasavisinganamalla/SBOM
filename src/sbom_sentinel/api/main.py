@@ -4,6 +4,7 @@ import os
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Literal
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, UploadFile
@@ -13,6 +14,7 @@ from pydantic import BaseModel, Field
 from ..analysis import METHODS, analyze
 from ..cli import DEFAULT_DATA, DEFAULT_MODEL
 from ..ingestion import MAX_UPLOAD, ingest
+from ..reports import investigation_csv
 
 app = FastAPI(title="SBOM Sentinel", version="0.1.0")
 PREFIX = "/api/v1"
@@ -164,14 +166,21 @@ def export_labels(scan_id: str):
                     headers={"Content-Disposition": 'attachment; filename="sentinel-labels.jsonl"'})
 
 
+@app.get(PREFIX + "/scans/{scan_id}/reports")
+def export_report(scan_id: str, format: Literal["json", "csv"] = "json"):
+    result = scan(scan_id)
+    if format == "csv":
+        return Response(investigation_csv(result), media_type="text/csv",
+                        headers={"Content-Disposition": 'attachment; filename="sentinel-report.csv"'})
+    return Response(json.dumps(result, indent=2), media_type="application/json",
+                    headers={"Content-Disposition": 'attachment; filename="sentinel-report.json"'})
+
+
 @app.get(PREFIX + "/scans/{scan_id}/{view}")
 def scan_view(scan_id: str, view: str):
     result = scan(scan_id)
     keys = {"components": "components", "graph": "graph", "rankings": "investigation_queue",
             "vulnerabilities": "investigation_queue"}
-    if view == "reports":
-        return Response(json.dumps(result, indent=2), media_type="application/json",
-                        headers={"Content-Disposition": 'attachment; filename="sentinel-report.json"'})
     if view not in keys:
         raise HTTPException(404, "Unknown scan view")
     return result[keys[view]]
