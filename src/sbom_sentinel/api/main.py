@@ -141,6 +141,29 @@ def scan(scan_id: str):
     return {**json.loads(row["report"]), "status": "completed", "created_at": row["created_at"]}
 
 
+@app.get(PREFIX + "/scans/{scan_id}/labels")
+def export_labels(scan_id: str):
+    scan_row = get_row("SELECT project_id, created_at FROM scans WHERE id=?", (scan_id,))
+    with db() as conn:
+        rows = conn.execute("""
+            SELECT findings.id, findings.body, feedback.priority
+            FROM findings JOIN feedback ON feedback.rowid = (
+                SELECT rowid FROM feedback WHERE finding_id = findings.id ORDER BY rowid DESC LIMIT 1
+            )
+            WHERE findings.scan_id = ?
+            ORDER BY findings.id
+        """, (scan_id,)).fetchall()
+    labels = (
+        {"project_id": scan_row["project_id"], "scan_id": scan_id, "finding_id": row["id"],
+         "snapshot_date": scan_row["created_at"][:10], "label_source": "human_review",
+         "priority_label": row["priority"], "features": json.loads(row["body"])["features"]}
+        for row in rows
+    )
+    return Response("".join(json.dumps(label) + "\n" for label in labels),
+                    media_type="application/x-ndjson",
+                    headers={"Content-Disposition": 'attachment; filename="sentinel-labels.jsonl"'})
+
+
 @app.get(PREFIX + "/scans/{scan_id}/{view}")
 def scan_view(scan_id: str, view: str):
     result = scan(scan_id)

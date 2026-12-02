@@ -49,6 +49,11 @@ def test_offline_upload_scan_and_review(tmp_path, monkeypatch):
     assert len(client.get(path + "/evidence").json()) == 3
     assert client.get(path + "/explanation").json()["contributions"]["CISA KEV"] == 20
     assert client.post(path + "/feedback", json={"priority": 3, "note": "Reviewed"}).status_code == 201
+    assert client.post(path + "/feedback", json={"priority": 2, "note": "Revised"}).status_code == 201
+    labels = client.get(f'/api/v1/scans/{report["scan_id"]}/labels')
+    label, = [json.loads(line) for line in labels.text.splitlines()]
+    assert label["priority_label"] == 2 and label["label_source"] == "human_review"
+    assert label["project_id"] == project and label["features"] == finding["features"]
     exported = client.get(f'/api/v1/scans/{report["scan_id"]}/reports')
     assert exported.json()["investigation_queue"] == [finding]
 

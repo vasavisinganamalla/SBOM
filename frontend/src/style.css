@@ -44,3 +44,4 @@ th, td { padding: 8px; border-bottom: 1px solid #dbe5ec; overflow-wrap: anywhere
 .graph { height: 420px; background: #f5f9fa; }
 .error { color: #9b2336; margin: 12px 0; }
 @media (max-width: 780px) { #root { grid-template-columns: 1fr; } .queue { grid-template-columns: 1fr; } nav { display: flex; flex-wrap: wrap; } }
+.exports { display: flex; flex-wrap: wrap; gap: 8px; }

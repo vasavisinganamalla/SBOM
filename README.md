@@ -38,7 +38,7 @@ The API is intended for a trusted local user on loopback. `SENTINEL_DB`, `SENTIN
 
 ## Reviewed ranking experiments
 
-Install the optional CPU ML dependencies with `python -m pip install -e '.[ml]'`. Prepare separate training and evaluation JSONL datasets with one human-reviewed finding per row. Required keys are `project_id`, `scan_id`, `finding_id`, `snapshot_date` (YYYY-MM-DD), `label_source` (`human_review`), `priority_label` (0–3), and `features` using the schema in `analysis.py`. Export a scan and use the immutable features from each finding at review time. Evaluation requires projects absent from training and snapshot dates later than the final training date.
+Install the optional CPU ML dependencies with `python -m pip install -e '.[ml]'`. Prepare separate training and evaluation JSONL datasets with one human-reviewed finding per row. Required keys are `project_id`, `scan_id`, `finding_id`, `snapshot_date` (YYYY-MM-DD), `label_source` (`human_review`), `priority_label` (0–3), and `features` using the schema in `analysis.py`. Use **Export reviewed labels** to download each finding’s latest review with the features saved at scan time. On macOS, XGBoost requires OpenMP (available as `brew install libomp`). Evaluation requires projects absent from training and snapshot dates later than the final training date.
 
 ```sh
 python -m sbom_sentinel train --labels training.jsonl

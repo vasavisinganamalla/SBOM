@@ -133,7 +133,10 @@ function App() {
     </aside>
     <main>
       <header><div><p className="context">{scan?.project ?? 'Local workspace'}</p><h1>{view}</h1></div>
-        {scan && <a className="secondary" href={`/api/v1/scans/${scan.scan_id}/reports`}>Export JSON</a>}
+        {scan && <div className="exports">
+          <a className="secondary" href={`/api/v1/scans/${scan.scan_id}/reports`}>Export report</a>
+          <a className="secondary" href={`/api/v1/scans/${scan.scan_id}/labels`}>Export reviewed labels</a>
+        </div>}
       </header>
       <form className="panel controls" onSubmit={submit}>
         <label>Project<select disabled={busy} value={project} onChange={event => chooseProject(event.target.value)}>
