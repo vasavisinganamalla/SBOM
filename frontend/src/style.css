@@ -167,3 +167,5 @@ small { display: block; font-size: 11px; }
 .queue-empty { text-align: left; padding: 8px 4px; }
 .queue-empty p { margin-top: 6px; }
 .queue-empty button { margin-top: 10px; }
+.upload-drop { border: 1px dashed #789ca5; border-radius: 7px; padding: 12px; background: #f5fbfb; cursor: pointer; }
+.upload-drop:focus-within { outline: 2px solid #078d93; outline-offset: 2px; }

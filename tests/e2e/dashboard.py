@@ -18,7 +18,7 @@ def main():
         page = browser.new_page(accept_downloads=True)
         page.goto(base_url)
         page.get_by_role("button", name="New scan", exact=True).click()
-        page.get_by_label("Project file").set_input_files(sample)
+        page.get_by_label("Project upload").set_input_files(sample)
         expect(page.get_by_text("Selected: checkout-api.zip", exact=True)).to_be_visible()
         page.get_by_role("button", name="Scan project").click()
         expect(page.get_by_role("heading", name="urllib3")).to_be_visible(timeout=30_000)
@@ -44,6 +44,23 @@ def main():
         assert vex["statements"][0]["status"] == "under_investigation"
         page.get_by_role("button", name="Dependencies", exact=True).click()
         expect(page.get_by_role("img", name="Dependency graph", exact=False)).to_be_visible()
+        page.get_by_role("button", name="New scan", exact=True).click()
+        page.locator(".upload-drop").evaluate("""zone => {
+          const leaf = {isFile: true, fullPath: '/parking/app.py',
+            file: done => done(new File(['eval(request_data)'], 'app.py'))};
+          const root = {isDirectory: true, name: 'parking', createReader() {
+            let done = false;
+            return {readEntries(resolve) { resolve(done ? [] : [leaf]); done = true; }};
+          }};
+          const event = new Event('drop', {bubbles: true, cancelable: true});
+          Object.defineProperty(event, 'dataTransfer', {
+            value: {items: [{webkitGetAsEntry: () => root}], files: []}
+          });
+          zone.dispatchEvent(event);
+        }""")
+        expect(page.get_by_text("Selected: 1 supported files")).to_be_visible()
+        page.get_by_role("button", name="Scan project").click()
+        expect(page.get_by_text("parking/app.py:1:1", exact=True)).to_be_visible(timeout=30_000)
         browser.close()
     print("Dashboard scan, evidence, review, exports, and dependency graph verified")
 
