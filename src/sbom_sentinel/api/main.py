@@ -4,16 +4,18 @@ import os
 from pathlib import Path
 from typing import Literal
 from uuid import uuid4
+from zipfile import BadZipFile
 
-from fastapi import FastAPI, HTTPException, UploadFile
+from fastapi import FastAPI, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from ..analysis import METHODS
 from ..database.connection import db
 from ..services.scans import analyze_upload, save_scan
-from ..workers.job_queue import enqueue, job_status
+from ..workers.job_queue import enqueue, job_status, store_job
 from ..ingestion import MAX_UPLOAD, ingest
+from ..project_upload import project_document
 from ..reports import investigation_csv, investigation_html, investigation_vex
 from .middleware import RequestBodyLimit
 
@@ -80,6 +82,27 @@ def upload(project_id: str, file: UploadFile):
     with db() as conn:
         conn.execute("INSERT INTO sboms VALUES (?, ?, ?)", (sbom_id, project_id, json.dumps(document)))
     return {"id": sbom_id}
+
+
+@app.post(PREFIX + "/project-scans", status_code=202)
+def upload_project(file: UploadFile, ranker: str = Form(default="baseline")):
+    if ranker not in METHODS:
+        raise HTTPException(422, "Unknown ranking method")
+    raw = file.file.read(MAX_UPLOAD + 1)
+    if len(raw) > MAX_UPLOAD:
+        raise HTTPException(413, "Project upload exceeds 20 MiB")
+    try:
+        name, document = project_document(raw, file.filename or "project")
+        ingest(document)
+    except (ValueError, KeyError, TypeError, AttributeError, RecursionError, BadZipFile, RuntimeError, OSError) as error:
+        raise HTTPException(422, f"Could not read the project: {error}") from error
+    project = {"id": uuid4().hex, "name": name.strip()[:120] or "Uploaded project"}
+    sbom_id = uuid4().hex
+    with db() as conn:
+        conn.execute("INSERT INTO projects VALUES (:id, :name)", project)
+        conn.execute("INSERT INTO sboms VALUES (?, ?, ?)", (sbom_id, project["id"], json.dumps(document)))
+        job_id = store_job(conn, project["id"], sbom_id, ranker)
+    return {"project": project, "job": job_status(job_id)}
 
 
 @app.get(PREFIX + "/projects/{project_id}/scans")

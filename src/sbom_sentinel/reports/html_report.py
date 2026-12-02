@@ -36,5 +36,10 @@ def investigation_html(report, reviews):
             source = item.get("url") or item.get("source")
             sections.append(f'<li>{display(item.get("provider"))} · {display(observed)} · '
                             f'{display(source)}</li>')
-        sections.append("</ul></article>")
+        sections.append("</ul>")
+        for location in component.get("dependency_locations", []):
+            sections.append(f"<p>Dependency location · <code>{display(location)}</code></p>")
+        for site in finding["reachability"].get("symbol_evidence", []):
+            sections.append(f'<p>Affected-symbol call site · <code>{display(site["file"])}:{display(site["line"])}</code></p>')
+        sections.append("</article>")
     return "\n".join([*sections, "</main></html>"])
