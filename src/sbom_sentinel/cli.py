@@ -34,6 +34,10 @@ def main():
     health_args = sub.add_parser("snapshot-health", help="Collect package health from local Git history")
     health_args.add_argument("--repository", type=Path, required=True)
     health_args.add_argument("--purl", required=True)
+    registry_args = sub.add_parser("snapshot-registry", help="Collect public package-health metadata")
+    registry_args.add_argument("--purl", required=True)
+    registry_args.add_argument("--github", help="Verified public repository as owner/name")
+    registry_args.add_argument("--local-repository", type=Path)
     analyze_args = sub.add_parser("analyze")
     add_scan_inputs(analyze_args)
     analyze_args.add_argument("--ranker", choices=METHODS, default="baseline")
@@ -58,6 +62,10 @@ def main():
             from .package_health import snapshot
 
             print(json.dumps(snapshot(args.repository, args.purl), indent=2))
+        elif args.command == "snapshot-registry":
+            from .registry_health import snapshot_registry
+
+            print(json.dumps(snapshot_registry(args.purl, args.github, args.local_repository), indent=2))
         elif args.command in {"analyze", "extract-features"}:
             document = json.loads(args.sbom.read_bytes()) if args.sbom else repository_sbom(args.repository)
             health = json.loads(args.health.read_bytes()) if args.health else None
