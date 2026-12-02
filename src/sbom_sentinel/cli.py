@@ -15,6 +15,9 @@ def main():
     sub = parser.add_subparsers(dest="command", required=True)
     sync_args = sub.add_parser("sync-data")
     sync_args.add_argument("--data-dir", type=Path, default=DEFAULT_DATA)
+    health_args = sub.add_parser("snapshot-health", help="Collect package health from local Git history")
+    health_args.add_argument("--repository", type=Path, required=True)
+    health_args.add_argument("--purl", required=True)
     analyze_args = sub.add_parser("analyze")
     inputs = analyze_args.add_mutually_exclusive_group(required=True)
     inputs.add_argument("--sbom", type=Path)
@@ -34,6 +37,10 @@ def main():
     try:
         if args.command == "sync-data":
             sync(args.data_dir)
+        elif args.command == "snapshot-health":
+            from .package_health import snapshot
+
+            print(json.dumps(snapshot(args.repository, args.purl), indent=2))
         elif args.command == "analyze":
             document = json.loads(args.sbom.read_bytes()) if args.sbom else repository_sbom(args.repository)
             health = json.loads(args.health.read_bytes()) if args.health else None
