@@ -339,6 +339,9 @@ function App() {
   }
   function navigate(next: View) {
     setQuery('');
+    setSeverity('');
+    setUrgentOnly(false);
+    setFeedback('');
     setPage(0);
     setView(next);
   }
@@ -521,8 +524,18 @@ function App() {
                       });
                     }}>{item.recommended_action}</button></td>
                 </tr>)}
-                  {!queue.length && <tr><td colSpan={4}>{active.investigation_queue.length ?
-                    'No findings match the current filters.' : 'No advisory matches were found. Check snapshot coverage in Overview.'}</td></tr>}
+                  {!queue.length && <tr><td colSpan={4}>{active.investigation_queue.length ? <>
+                    <p>No findings match the current filters.</p>
+                    <button className="secondary" onClick={() => {
+                      setQuery(''); setSeverity(''); setUrgentOnly(false); setPage(0);
+                    }}>Clear filters</button>
+                  </> : <div className="queue-empty">
+                    <strong>Scan complete · 0 findings</strong>
+                    <p>{active.source_scan?.files_scanned ?? 0} source files checked · {active.summary.components_with_osv_coverage} of {active.summary.total_components} dependencies covered by advisory snapshots.</p>
+                    {active.source_scan?.parse_errors.length ? <p>{active.source_scan.parse_errors.length} source files could not be parsed.</p> : null}
+                    {active.summary.total_components === 0 ? <p>Include a lockfile, pinned requirements, or an SBOM to check dependency vulnerabilities.</p> : null}
+                    <button className="secondary" onClick={() => navigate('Overview')}>View scan coverage</button>
+                  </div>}</td></tr>}
                 </tbody>
               </table></div>
               {queue.length > pageSize && <div className="pagination">
