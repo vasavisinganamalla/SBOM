@@ -4,7 +4,8 @@ from collections import defaultdict
 from datetime import date
 from pathlib import Path
 
-from .analysis import FEATURES, rank
+from .analysis import rank
+from .features import FEATURES, LEGACY_FEATURES, normalize_features
 
 
 def groups(path):
@@ -27,11 +28,12 @@ def groups(path):
     return result
 
 
-def matrix(rows):
+def matrix(rows, features=FEATURES):
     import numpy as np
 
-    return np.asarray([[row["features"].get(key) for key in FEATURES] for row in rows],
-                      dtype=np.float32).reshape(-1, len(FEATURES))
+    normalized = [normalize_features(row["features"]) for row in rows]
+    return np.asarray([[row[key] for key in features] for row in normalized],
+                      dtype=np.float32).reshape(-1, len(features))
 
 
 def train(labels, model):
@@ -60,7 +62,7 @@ def load(model):
         raise ValueError("A trained XGBoost model is required")
     booster = Booster()
     booster.load_model(model)
-    if booster.feature_names != list(FEATURES):
+    if booster.feature_names not in (list(FEATURES), list(LEGACY_FEATURES)):
         raise ValueError("Model features do not match the application schema")
     return booster
 
@@ -72,8 +74,9 @@ def predict(rows, model):
     if not rows:
         return []
     # Native TreeSHAP returns one additive contribution per feature plus the bias.
-    values = booster.predict(DMatrix(matrix(rows), feature_names=list(FEATURES)), pred_contribs=True)
-    return [(dict(zip(FEATURES, map(float, row[:-1]))), float(row[-1])) for row in values]
+    features = booster.feature_names
+    values = booster.predict(DMatrix(matrix(rows, features), feature_names=features), pred_contribs=True)
+    return [(dict(zip(features, map(float, row[:-1]))), float(row[-1])) for row in values]
 
 
 def evaluate(labels, model):
@@ -98,7 +101,7 @@ def evaluate(labels, model):
         started = perf_counter()
         scores = defaultdict(list)
         for group in data.values():
-            rows = [{**row, "features": dict.fromkeys(FEATURES) | row["features"],
+            rows = [{**row, "features": normalize_features(row["features"]),
                      "advisory_id": row["finding_id"], "component": {"ref": row["finding_id"]},
                      "known_exploited": row["features"].get("known_exploited")} for row in group]
             ordered = [row["priority_label"] for row in rank(rows, method, model)]

@@ -92,16 +92,21 @@ def affected_version(ecosystem, version, affected):
     return listed, None
 
 
-def cvss_score(entries):
+def cvss_rating(entries):
     scores = []
     for entry in entries:
         parser = {"CVSS_V2": CVSS2, "CVSS_V3": CVSS3, "CVSS_V4": CVSS4}.get(entry.get("type"))
         if parser:
             try:
-                scores.append(float(parser(entry["score"]).scores()[0]))
+                vector = entry["score"]
+                scores.append((float(parser(vector).scores()[0]), vector))
             except ValueError:
                 continue
-    return max(scores, default=None)
+    return max(scores, default=(None, None))
+
+
+def cvss_score(entries):
+    return cvss_rating(entries)[0]
 
 
 def match(directory, inventory):
@@ -136,8 +141,9 @@ def match(directory, inventory):
                             continue
                         records = candidates.setdefault(row["ref"], [])
                         shared = [record for record in records if set(record["aliases"]) & set(aliases)]
+                        score, vector = cvss_rating(advisory.get("severity", []) + affected.get("severity", []))
                         record = {"component": row, "aliases": aliases, "fixed_versions": [fixed] if fixed else [],
-                                  "cvss": cvss_score(advisory.get("severity", []) + affected.get("severity", [])),
+                                  "cvss": score, "cvss_vector": vector,
                                   "evidence": [{**coverage[file.name], "provider": "OSV", "id": advisory["id"],
                                                 "updated_at": advisory.get("modified"),
                                                 "url": "https://osv.dev/vulnerability/" + advisory["id"]}]}
@@ -145,8 +151,13 @@ def match(directory, inventory):
                             for field in ("aliases", "fixed_versions"):
                                 record[field] = sorted(set(record[field] + previous[field]))
                             record["evidence"].extend(previous["evidence"])
-                            record["cvss"] = max((x for x in (record["cvss"], previous["cvss"])
-                                                  if x is not None), default=None)
+                            if previous["cvss"] is not None and (
+                                record["cvss"] is None
+                                or (previous["cvss"], previous["cvss_vector"])
+                                > (record["cvss"], record["cvss_vector"])
+                            ):
+                                record["cvss"] = previous["cvss"]
+                                record["cvss_vector"] = previous["cvss_vector"]
                             records.remove(previous)
                         records.append(record)
     kev = {}

@@ -1,13 +1,26 @@
 import argparse
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
-from .analysis import METHODS, analyze
+from .analysis import METHODS, analyze, collect_findings
 from .context import repository_sbom
+from .features import FEATURE_SCHEMA_VERSION
 from .intelligence import sync
 
 DEFAULT_DATA = Path("data/cache")
 DEFAULT_MODEL = Path("artifacts/models/ranker.json")
+
+
+def add_scan_inputs(command):
+    inputs = command.add_mutually_exclusive_group(required=True)
+    inputs.add_argument("--sbom", type=Path)
+    inputs.add_argument("--repository", type=Path)
+    command.add_argument("--source", type=Path)
+    command.add_argument("--health", type=Path)
+    command.add_argument("--project", default="Local project")
+    command.add_argument("--data-dir", type=Path, default=DEFAULT_DATA)
+    command.add_argument("--offline", action="store_true", help="Analysis always uses local snapshots")
 
 
 def main():
@@ -19,16 +32,11 @@ def main():
     health_args.add_argument("--repository", type=Path, required=True)
     health_args.add_argument("--purl", required=True)
     analyze_args = sub.add_parser("analyze")
-    inputs = analyze_args.add_mutually_exclusive_group(required=True)
-    inputs.add_argument("--sbom", type=Path)
-    inputs.add_argument("--repository", type=Path)
-    analyze_args.add_argument("--source", type=Path)
-    analyze_args.add_argument("--health", type=Path)
-    analyze_args.add_argument("--project", default="Local project")
-    analyze_args.add_argument("--data-dir", type=Path, default=DEFAULT_DATA)
+    add_scan_inputs(analyze_args)
     analyze_args.add_argument("--ranker", choices=METHODS, default="baseline")
-    analyze_args.add_argument("--offline", action="store_true", help="Analysis always uses local snapshots")
     analyze_args.add_argument("--model", type=Path, default=DEFAULT_MODEL)
+    feature_args = sub.add_parser("extract-features", help="Write unranked, unlabeled JSONL feature rows")
+    add_scan_inputs(feature_args)
     for command in ("train", "evaluate"):
         model_args = sub.add_parser(command)
         model_args.add_argument("--labels", type=Path, required=True)
@@ -41,12 +49,27 @@ def main():
             from .package_health import snapshot
 
             print(json.dumps(snapshot(args.repository, args.purl), indent=2))
-        elif args.command == "analyze":
+        elif args.command in {"analyze", "extract-features"}:
             document = json.loads(args.sbom.read_bytes()) if args.sbom else repository_sbom(args.repository)
             health = json.loads(args.health.read_bytes()) if args.health else None
-            report = analyze(document, args.data_dir, args.project, args.ranker, args.model, health,
-                             args.source or args.repository)
-            print(json.dumps(report, indent=2))
+            source = args.source or args.repository
+            if args.command == "analyze":
+                report = analyze(document, args.data_dir, args.project, args.ranker, args.model, health, source)
+                print(json.dumps(report, indent=2))
+            else:
+                scan_id, _, _, _, findings, snapshots = collect_findings(document, args.data_dir, health, source)
+                if not any(name.endswith(".zip") for name in snapshots):
+                    parser.exit(1, "No local OSV snapshots. Run sync-data before extracting features.\n")
+                date = datetime.now(UTC).date().isoformat()
+                for finding in findings:
+                    component = finding["component"]
+                    print(json.dumps({
+                        "project_id": args.project, "scan_id": scan_id, "finding_id": finding["id"],
+                        "snapshot_date": date, "advisory_id": finding["advisory_id"],
+                        "package": component["package"], "version": component["version"],
+                        "purl": component["purl"], "ecosystem": component["ecosystem"],
+                        "feature_schema_version": FEATURE_SCHEMA_VERSION, "features": finding["features"],
+                    }, allow_nan=False))
         else:
             from .ml import evaluate, train
 

@@ -6,6 +6,7 @@ import networkx as nx
 from packageurl import PackageURL
 
 MAX_UPLOAD = 20 * 1024 * 1024
+MAX_PATH_COUNT = 2**53 - 1
 
 
 @dataclass
@@ -47,7 +48,7 @@ def shortest_dependency_routes(graph, roots):
                 counts[child] = 0
                 pending.append(child)
             if distance[child] == next_depth:
-                counts[child] += counts[ref]
+                counts[child] = min(MAX_PATH_COUNT + 1, counts[child] + counts[ref])
     return distance, counts, parent
 
 
@@ -111,7 +112,8 @@ def ingest(document):
             path.append(parent[path[-1]])
         inventory.append({**asdict(item), "dependency_depth": depth, "is_direct_dependency":
                           None if depth is None else depth == 1,
-                          "dependency_path_count": counts.get(item.ref),
+                          "dependency_path_count": min(counts[item.ref], MAX_PATH_COUNT) if path else None,
+                          "dependency_path_count_capped": counts[item.ref] > MAX_PATH_COUNT if path else None,
                           "dependency_path": [names[ref] for ref in reversed(path)]})
     return format_, inventory, {"nodes": [{"id": ref, "name": names[ref], "root": ref in roots}
                                           for ref in graph.nodes],

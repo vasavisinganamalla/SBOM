@@ -34,7 +34,18 @@ pytest
 
 `sync-data` downloads OSV snapshots for npm and PyPI, CISA KEV, and FIRST EPSS. Subsequent scans work offline. Check the coverage count before interpreting an empty queue. It counts inventory entries with an ecosystem snapshot and a version, and does not guarantee advisory completeness.
 
-The API is intended for a trusted local user on loopback. `SENTINEL_DB`, `SENTINEL_DATA`, `SENTINEL_HEALTH`, `SENTINEL_MODEL`, and `SENTINEL_EVALUATION` configure local paths. The optional health JSON maps normalized package URLs to curated metadata and may include a verified package-to-module mapping in `python_import_name`. Use `--source` or `--repository` to collect Python import evidence through the CLI.
+The API is intended for a trusted local user on loopback. `SENTINEL_DB`, `SENTINEL_DATA`, `SENTINEL_HEALTH`, `SENTINEL_MODEL`, and `SENTINEL_EVALUATION` configure local paths. The optional health JSON maps normalized package URLs to curated metadata and may include a verified package-to-module mapping in `python_import_name`. Use `--source` or `--repository` to collect Python and JavaScript package import evidence through the CLI.
+
+## Feature engineering
+
+Export one unlabeled row per matched finding for inspection or later review. This command uses local intelligence and requires no trained model.
+
+```sh
+python -m sbom_sentinel extract-features --offline \
+  --sbom data/samples/cyclonedx-python-sample.json --project checkout-api > features.jsonl
+```
+
+[Feature schema and missing-value rules](docs/feature_engineering.md).
 
 ## Reviewed ranking experiments
 
@@ -45,7 +56,7 @@ python -m sbom_sentinel snapshot-health --repository /path/to/package --purl 'pk
 python -m sbom_sentinel analyze --offline --sbom data/samples/cyclonedx-python-sample.json --health health.json
 ```
 
-Install the optional CPU ML dependencies with `python -m pip install -e '.[ml]'`. Prepare separate training and evaluation JSONL datasets with one human-reviewed finding per row. Required keys are `project_id`, `scan_id`, `finding_id`, `snapshot_date` (YYYY-MM-DD), `label_source` (`human_review`), `priority_label` (0–3), and `features` using the schema in `analysis.py`. Use **Export reviewed labels** to download each finding’s latest review with the features saved at scan time. On macOS, XGBoost requires OpenMP (available as `brew install libomp`). Evaluation requires projects absent from training and snapshot dates later than the final training date.
+Install the optional CPU ML dependencies with `python -m pip install -e '.[ml]'`. Prepare separate training and evaluation JSONL datasets with one human-reviewed finding per row. Required keys are `project_id`, `scan_id`, `finding_id`, `snapshot_date` (YYYY-MM-DD), `label_source` (`human_review`), `priority_label` (0–3), and `features` using the versioned schema. Use **Export reviewed labels** to download each finding’s latest review with the features saved at scan time. On macOS, XGBoost requires OpenMP (available as `brew install libomp`). Evaluation requires projects absent from training and snapshot dates later than the final training date.
 
 ```sh
 python -m sbom_sentinel train --labels training.jsonl

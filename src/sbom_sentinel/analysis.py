@@ -3,12 +3,10 @@ from hashlib import sha256
 from uuid import uuid4
 
 from .context import javascript_imports, python_imports
+from .features import FEATURE_SCHEMA_VERSION, build_features
 from .ingestion import ingest
 from .intelligence import match
 
-FEATURES = ("cvss", "epss", "epss_percentile", "known_exploited", "dependency_depth",
-            "is_direct_dependency", "fix_available", "contributors", "days_since_last_commit",
-            "commits_last_90_days", "repository_archived", "lines_of_code", "scorecard_score")
 METHODS = ("baseline", "cvss", "rank_sum", "ml")
 
 
@@ -64,8 +62,9 @@ def rank(findings, method="baseline", model_path=None):
     return findings
 
 
-def analyze(document, directory, project="Local project", method="baseline", model_path=None,
-            health=None, source=None):
+def collect_findings(document, directory, health=None, source=None):
+    if health is not None and not isinstance(health, dict):
+        raise ValueError("Package health must be a JSON object keyed by package URL")
     format_, inventory, graph = ingest(document)
     findings, coverage = match(directory, inventory)
     python_evidence = python_imports(source) if source else {}
@@ -76,6 +75,8 @@ def analyze(document, directory, project="Local project", method="baseline", mod
         item["id"] = sha256(f'{scan_id}:{row["ref"]}:{item["advisory_id"]}'.encode()).hexdigest()[:24]
         item["reachability"] = {"status": "unknown", "confidence": None}
         health_record = (health or {}).get(row["purl"], {})
+        if not isinstance(health_record, dict):
+            raise ValueError("Each package health entry must be a JSON object")
         item["package_health"] = health_record
         if isinstance(health_record.get("evidence"), dict):
             item["evidence"].append(health_record["evidence"])
@@ -88,15 +89,21 @@ def analyze(document, directory, project="Local project", method="baseline", mod
         if references:
             item["reachability"] = {"status": "potentially_reachable", "confidence": None,
                                     "evidence": references}
-        item["features"] = {key: item.get(key, row.get(key, health_record.get(key))) for key in FEATURES}
-        item["features"]["fix_available"] = True if item["fixed_versions"] else None
+        item["features"] = build_features(item)
         score = item["cvss"]
         item["severity"] = ("UNKNOWN" if score is None else "CRITICAL" if score >= 9 else
                             "HIGH" if score >= 7 else "MEDIUM" if score >= 4 else
                             "LOW" if score else "NONE")
+    return scan_id, format_, inventory, graph, findings, coverage
+
+
+def analyze(document, directory, project="Local project", method="baseline", model_path=None,
+            health=None, source=None):
+    scan_id, format_, inventory, graph, findings, coverage = collect_findings(document, directory, health, source)
     rank(findings, method, model_path)
     return {"project": project, "scan_id": scan_id, "demo_mode": False, "sbom_format": format_,
             "ranking_method": method, "ranking_version": "0.1.0", "sources": coverage,
+            "feature_schema_version": FEATURE_SCHEMA_VERSION,
             "summary": {"total_components": len(inventory), "total_findings": len(findings),
                         "urgent_findings": sum(f["urgent"] for f in findings),
                         "components_with_osv_coverage": sum(
