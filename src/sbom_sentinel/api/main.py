@@ -145,7 +145,8 @@ def scan(scan_id: str):
 
 @app.get(PREFIX + "/scans/{scan_id}/labels")
 def export_labels(scan_id: str):
-    scan_row = get_row("SELECT project_id, created_at FROM scans WHERE id=?", (scan_id,))
+    scan_row = get_row("SELECT project_id, created_at, report FROM scans WHERE id=?", (scan_id,))
+    schema_version = json.loads(scan_row["report"]).get("feature_schema_version")
     with db() as conn:
         rows = conn.execute("""
             SELECT findings.id, findings.body, feedback.priority
@@ -158,7 +159,8 @@ def export_labels(scan_id: str):
     labels = (
         {"project_id": scan_row["project_id"], "scan_id": scan_id, "finding_id": row["id"],
          "snapshot_date": scan_row["created_at"][:10], "label_source": "human_review",
-         "priority_label": row["priority"], "features": json.loads(row["body"])["features"]}
+         "priority_label": row["priority"], "feature_schema_version": schema_version,
+         "features": json.loads(row["body"])["features"]}
         for row in rows
     )
     return Response("".join(json.dumps(label) + "\n" for label in labels),
