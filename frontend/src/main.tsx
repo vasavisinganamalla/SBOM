@@ -10,7 +10,9 @@ type Finding = {
   id: string; rank: number; component: Component; advisory_id: string; severity: string;
   priority_score: number; urgent: boolean; known_exploited: boolean | null; recommended_action: string;
   reachability: { status: string }; explanation: Record<string, number>; explanation_base_value: number | null;
-  fixed_versions: string[]; evidence: { provider: string; id?: string; ids?: string[]; source: string; snapshot_downloaded_at: string }[];
+  fixed_versions: string[];
+  evidence: { provider: string; id?: string; ids?: string[]; source?: string; url?: string;
+    updated_at?: string; snapshot_downloaded_at?: string; snapshot_imported_at?: string; snapshot_collected_at?: string }[];
   package_health: Record<string, unknown>;
 };
 type GraphData = { nodes: { id: string; name: string; root: boolean }[]; edges: { source: string; target: string }[] };
@@ -34,6 +36,16 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
 const post = (body: unknown): RequestInit => ({
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
 });
+
+function Evidence({ item }: { item: Finding['evidence'][number] }) {
+  const source = [item.url, item.source].find(value => value?.startsWith('https://'));
+  const observedAt = item.updated_at ?? item.snapshot_downloaded_at ?? item.snapshot_imported_at ?? item.snapshot_collected_at;
+  return <li>
+    {source ? <a href={source} target="_blank" rel="noreferrer">{item.provider}</a> : item.provider}
+    {item.id ? ` · ${item.id}` : item.ids?.length ? ` · ${item.ids.join(', ')}` : null}
+    {observedAt && ` · ${observedAt.slice(0, 10)}`}
+  </li>;
+}
 
 function Graph({ graph, findings }: { graph: GraphData; findings: Finding[] }) {
   const container = useRef<HTMLDivElement>(null);
@@ -213,9 +225,9 @@ function App() {
             <h3>Package health</h3><dl>{Object.entries(finding.package_health).map(([key, value]) =>
               <div key={key}><dt>{key.replaceAll('_', ' ')}</dt><dd>{String(value ?? 'Unknown')}</dd></div>)}</dl>
             {Object.keys(finding.package_health).length === 0 && <p>Unknown</p>}
-            <h3>Evidence</h3><ul>{finding.evidence.map((item, index) => <li key={index}>
-              <a href={item.source} target="_blank" rel="noreferrer">{item.provider}</a> · {item.id ?? item.ids?.join(', ')} · {item.snapshot_downloaded_at.slice(0, 10)}
-            </li>)}</ul>
+            <h3>Evidence</h3><ul>{finding.evidence.map((item, index) =>
+              <Evidence item={item} key={index} />
+            )}</ul>
             <h3>Recommended action</h3><p>{finding.recommended_action}</p>
             {finding.fixed_versions.length > 0 && <p>Reported fixed versions · {finding.fixed_versions.join(', ')}</p>}
             <h3>Human review</h3>

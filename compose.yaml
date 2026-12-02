@@ -1,0 +1,40 @@
+name: sbom-sentinel
+
+x-backend: &backend
+  image: sbom-sentinel-backend:local
+  build:
+    context: .
+    dockerfile: deployment/backend.Dockerfile
+  volumes:
+    - sentinel-data:/app/data
+    - sentinel-artifacts:/app/artifacts
+
+services:
+  api:
+    <<: *backend
+    ports:
+      - "127.0.0.1:${SENTINEL_API_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/api/v1/health', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+  worker:
+    <<: *backend
+    command: ["python", "-m", "sbom_sentinel", "worker"]
+    depends_on:
+      api:
+        condition: service_healthy
+  frontend:
+    build:
+      context: .
+      dockerfile: deployment/frontend.Dockerfile
+    ports:
+      - "127.0.0.1:${SENTINEL_WEB_PORT:-8080}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  sentinel-data:
+  sentinel-artifacts:

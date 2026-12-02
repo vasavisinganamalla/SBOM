@@ -80,6 +80,17 @@ The [interactive API reference](http://127.0.0.1:8000/docs) and [health endpoint
 
 OpenVEX exports mark application impact as `under_investigation` and include the matching dependency PURLs. The dashboard uses a scan-scoped product identifier. API clients can supply a versioned application PURL as `product_purl` on `GET /api/v1/scans/{scan_id}/reports?format=vex`.
 
+## Run with Docker Compose
+
+With Docker Engine and the Compose plugin installed, run these commands from the repository root:
+
+```sh
+docker compose up --build -d
+docker compose exec api python -m sbom_sentinel sync-data
+```
+
+Open the [container dashboard](http://127.0.0.1:8080). API, worker, and frontend run as separate processes with one SQLite database and shared advisory storage. `docker compose down` stops the app and preserves its local volumes.
+
 ## How it works
 
 ```mermaid
@@ -190,6 +201,7 @@ The report includes NDCG, precision and recall at 5 and 10, MAP, MRR, Kendall's 
 | #05 | `feat/05-readme` | Setup, usage, and contributor documentation |
 | #06 | `feat/06-scan-worker` | Durable scan queue, background worker, and dashboard progress |
 | #07 | `feat/07-report-exports` | Standalone HTML reports and OpenVEX exports |
+| #08 | `feat/08-local-deployment` | Docker Compose, continuous integration, and a browser workflow test |
 
 If you have write access, branch from an up-to-date `main` and push the feature branch:
 

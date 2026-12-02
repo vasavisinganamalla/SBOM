@@ -1,0 +1,12 @@
+.git
+.venv
+.pnpm-store
+.pytest_cache
+**/__pycache__
+**/*.egg-info
+frontend/node_modules
+frontend/dist
+data
+artifacts
+.env
+*.sqlite*
