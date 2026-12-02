@@ -66,6 +66,8 @@ button, a, input, select, textarea, summary { outline-offset: 3px; }
 .controls, .actions, .filters, .pagination { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .controls { align-items: end; }
 .controls > label { min-width: 0; }
+.upload-file { flex: 1 1 260px; min-width: 0; overflow-wrap: anywhere; }
+.upload-file > p { margin-top: 5px; }
 label { display: grid; gap: 4px; font-weight: 650; font-size: 13px; }
 input, select, textarea { padding: 7px 9px; color: inherit; border: 1px solid #bdcad7; border-radius: 6px; background: white; min-width: 0; max-width: 100%; }
 input[type=file] { width: 230px; }

@@ -20,6 +20,7 @@ def investigation_csv(report):
         "scan_id", "project", "ranking_method", "rank", "package", "version", "purl",
         "advisory_id", "severity", "priority_score", "known_exploited", "reachability",
         "dependency_depth", "dependency_path", "fixed_versions", "action", "evidence",
+        "dependency_locations", "affected_symbol_call_sites",
     ))
     for finding in report["investigation_queue"]:
         component = finding["component"]
@@ -31,6 +32,8 @@ def investigation_csv(report):
             json.dumps(component["dependency_path"], ensure_ascii=False),
             json.dumps(finding["fixed_versions"], ensure_ascii=False),
             finding["recommended_action"], json.dumps(finding["evidence"], ensure_ascii=False),
+            json.dumps(component.get("dependency_locations", []), ensure_ascii=False),
+            json.dumps(finding["reachability"].get("symbol_evidence", []), ensure_ascii=False),
         )
         writer.writerow(map(spreadsheet_cell, cells))
     return output.getvalue()

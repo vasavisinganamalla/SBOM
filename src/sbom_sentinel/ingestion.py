@@ -5,6 +5,8 @@ from dataclasses import asdict, dataclass
 import networkx as nx
 from packageurl import PackageURL
 
+from .project_upload import LOCATION_PROPERTY
+
 MAX_UPLOAD = 20 * 1024 * 1024
 MAX_PATH_COUNT = 2**53 - 1
 
@@ -59,6 +61,7 @@ def ingest(document):
     components = []
     roots = []
     root_names = {}
+    locations = {}
     if document.get("bomFormat") == "CycloneDX":
         root = document.get("metadata", {}).get("component", {})
         if root.get("bom-ref"):
@@ -67,8 +70,11 @@ def ingest(document):
         pending = list(document.get("components", []))
         while pending:
             item = pending.pop()
-            components.append(component(item.get("bom-ref") or item.get("purl") or item.get("name"),
-                                        item.get("name"), item.get("version"), item.get("purl")))
+            record = component(item.get("bom-ref") or item.get("purl") or item.get("name"),
+                               item.get("name"), item.get("version"), item.get("purl"))
+            components.append(record)
+            locations[record.ref] = [prop["value"] for prop in item.get("properties", [])
+                                     if prop.get("name") == LOCATION_PROPERTY and isinstance(prop.get("value"), str)]
             pending.extend(item.get("components", []))
         for item in document.get("dependencies", []):
             edges.extend((item["ref"], child) for child in item.get("dependsOn", []))
@@ -112,6 +118,7 @@ def ingest(document):
             path.append(parent[path[-1]])
         inventory.append({**asdict(item), "dependency_depth": depth, "is_direct_dependency":
                           None if depth is None else depth == 1,
+                          "dependency_locations": locations.get(item.ref, []),
                           "dependency_path_count": min(counts[item.ref], MAX_PATH_COUNT) if path else None,
                           "dependency_path_count_capped": counts[item.ref] > MAX_PATH_COUNT if path else None,
                           "dependency_path": [names[ref] for ref in reversed(path)]})

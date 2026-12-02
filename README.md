@@ -8,77 +8,119 @@ SBOM Sentinel turns a software bill of materials (SBOM) into an investigation qu
 
 ## Quick start
 
-### 1. Install the backend
+Follow these steps in order. Everything runs on your computer.
 
-Install Git and Python 3.11 or newer. Python 3.12 is a good default for a new environment.
+### Step 1 · Install the tools
+
+Install [Git](https://git-scm.com/downloads), [Python 3.12](https://www.python.org/downloads/), [Node.js 24](https://nodejs.org/), and [Visual Studio Code](https://code.visualstudio.com/). Open VS Code, then choose **Terminal → New Terminal**. Type one command at a time and press Enter.
+
+Check your installation:
+
+```sh
+git --version
+python --version
+node --version
+npm --version
+```
+
+If `python` is unavailable, try `python3` on macOS or Linux, or `py -3` on Windows.
+
+### Step 2 · Download the repository and open its folder
 
 ```sh
 git clone https://github.com/vasavisinganamalla/SBOM.git
 cd SBOM
 ```
 
-macOS or Linux:
+In VS Code, choose **File → Open Folder**, select the downloaded **SBOM** folder, and open a fresh terminal there. Open **Extensions** and install **Python** and **Pylance** from **Recommended**. The list is saved in `.vscode/extensions.json`. If the `code` command is available in your terminal, the same setup is:
+
+```sh
+code --install-extension ms-python.python
+code --install-extension ms-python.vscode-pylance
+```
+
+### Step 3 · Install the project
+
+A virtual environment keeps this project's Python packages in one folder.
+
+**macOS or Linux**
 
 ```sh
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install -e .
+python -m pip install -r requirements.txt
 ```
 
-Windows PowerShell:
+**Windows PowerShell**
 
 ```powershell
 py -3 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -e .
 .\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
 ```
 
-If PowerShell blocks activation, use `.\.venv\Scripts\python.exe` wherever the examples use `python`.
+If PowerShell blocks activation, replace `python` with `.\.venv\Scripts\python.exe` for each Python command below.
 
-### 2. Download security data and run a sample scan
+Install pnpm once, then install the dashboard's dependencies:
+
+```sh
+npm install --global pnpm@11
+cd frontend
+pnpm install --frozen-lockfile
+cd ..
+```
+
+### Step 4 · Download vulnerability data
+
+In the project terminal, run:
 
 ```sh
 python -m sbom_sentinel sync-data
-python -m sbom_sentinel analyze --offline --sbom data/samples/cyclonedx-python-sample.json --project checkout-api > report.json
 ```
 
-The first sync needs internet access and downloads several hundred megabytes into `data/cache/`. The sample contains real historical package versions. Open `report.json` and check `summary`, `sources`, and `investigation_queue`. Findings depend on the local snapshots.
+Allow several hundred megabytes of downloads on the first run. The data stays in `data/cache/` for future offline scans. If a feed fails, rerun the command when connected. Successfully downloaded feeds remain available.
 
-You can stop here if you only need the CLI. Once the snapshots are downloaded, analysis uses local files.
+### Step 5 · Start the app in three terminals
 
-### 3. Open the dashboard
+Keep all three terminals open. In each new terminal, start in the **SBOM** folder. Activate your virtual environment again in the first two terminals using the activation command from Step 3.
 
-Install Node.js 24 and pnpm 11. If Node is installed and pnpm is missing, run `npm install --global pnpm@11`.
-
-Start the API from the repository root with your Python environment active:
+**Terminal 1 · API**
 
 ```sh
 python -m uvicorn sbom_sentinel.api.main:app --host 127.0.0.1 --port 8000
 ```
 
-In a second terminal, activate the same Python environment and start the scan worker from the repository root:
+**Terminal 2 · Scan worker**
 
 ```sh
 python -m sbom_sentinel worker
 ```
 
-In a third terminal, from the same repository:
+**Terminal 3 · Dashboard**
 
 ```sh
 cd frontend
-pnpm install --frozen-lockfile
 pnpm dev
 ```
 
-1. Open the [dashboard](http://127.0.0.1:5173).
-2. Click **New scan**. Choose **New project**, enter a name, and upload the [sample SBOM](data/samples/cyclonedx-python-sample.json) or your own CycloneDX or SPDX JSON file.
-3. Choose **Weighted baseline** and click **Run offline scan**.
-4. Select a finding to see its advisory evidence, dependency path, and ranking explanation. Open **Dependency graph** or **SBOM inventory** to explore the scan.
-5. Open **Reports** to export JSON, CSV, HTML, or OpenVEX. Use **Human review** in the evidence panel and **Export reviewed labels** in Reports to prepare a research dataset.
+Open the [local dashboard](http://127.0.0.1:5173). The [API health endpoint](http://127.0.0.1:8000/api/v1/health) should display `{"status":"ok"}`.
 
-The [interactive API reference](http://127.0.0.1:8000/docs) and [health endpoint](http://127.0.0.1:8000/api/v1/health) are available while the backend is running.
+### Step 6 · Choose a project file and scan
 
-OpenVEX exports mark application impact as `under_investigation` and include the matching dependency PURLs. The dashboard uses a scan-scoped product identifier. API clients can supply a versioned application PURL as `product_purl` on `GET /api/v1/scans/{scan_id}/reports?format=vex`.
+1. To try it immediately, use [the included sample](data/samples/cyclonedx-python-sample.json). For your own project, ZIP its folder with its dependency files and leave out `node_modules`, `.venv`, build output and secrets. For a single project, you can upload its dependency file directly.
+2. Click **New scan**. Choose or drop one file under **Project file**, then click **Scan project**. Sentinel names the scan from your upload and applies the weighted baseline by default.
+3. In **Investigation queue**, select a finding. Read **Why this ranks here**, open **Score breakdown**, and check **File locations in your project**.
+4. Open **Reports** to download JSON, CSV, HTML, or OpenVEX. Save a **Human review** first if you need reviewed labels.
+5. Press **Ctrl+C** in each terminal when you are finished. Next time, start again at Step 5. Refresh the data from Step 4 when you want newer advisories.
+
+| Upload | What Sentinel reads | Location shown |
+| --- | --- | --- |
+| Project ZIP | Supported dependency files inside the archive | Full path inside the ZIP plus a line or entry pointer |
+| npm `package-lock.json` | Lockfile version 2 or 3 with resolved package versions | JSON Pointer to the installed package entry |
+| Python `requirements.txt` | Unconditional exact pins such as `urllib3==1.24.1` | File and line number |
+| CycloneDX or SPDX 2.x JSON | Existing SBOM components and relationships | Location evidence when available |
+
+Use the **Overview** tab to check advisory coverage if the queue is empty. A lockfile location points to a dependency declaration, while a source location points to an affected-symbol call site when the scan has evidence. ZIP uploads read dependency files without extracting the project or executing its code. Unpinned requirements, conditional pins, unsupported package managers, and source-only projects require a supported resolved dependency file or a prepared SBOM.
 
 ## Run with Docker Compose
 
@@ -95,7 +137,7 @@ Open the [container dashboard](http://127.0.0.1:8080). API, worker, and frontend
 
 ```mermaid
 flowchart LR
-    A["CycloneDX or SPDX JSON / local Syft scan"] --> B["Normalize inventory"]
+    A["Project ZIP, lockfile, SBOM JSON, or local Syft scan"] --> B["Normalize inventory"]
     B --> C["Match OSV advisories and enrich with KEV, EPSS and optional NVD"]
     B --> D["Calculate dependency paths and collect optional source and Git evidence"]
     C --> E["Build versioned features"]
@@ -204,7 +246,7 @@ The report includes NDCG, precision and recall at 5 and 10, MAP, MRR, Kendall's 
 
 ## Git workflow
 
-`main` is the integration branch. Use one numbered branch per change with the format `feat/NN-short-work-name`. Use the same number in the pull request title, such as **#06 Document API responses**. Pick the next available number.
+`main` is the integration branch. Use one numbered branch per change with the format `feat/NN-short-work-name`. Use the same number in the pull request title, such as **#17 Document API responses**. Pick the next available number.
 
 | Feature | Branch | Work |
 | --- | --- | --- |
@@ -223,19 +265,20 @@ The report includes NDCG, precision and recall at 5 and 10, MAP, MRR, Kendall's 
 | #13 | `feat/13-offline-index` | Offline OSV package lookup and snapshot checksums |
 | #14 | `feat/14-baseline-ranking` | Versioned 100-point baseline with reachability, maintenance, and remediation contributions |
 | #15 | `feat/15-dashboard-redesign` | Project navigation, searchable investigations, evidence panel, and example workspace |
+| #16 | `feat/16-project-upload` | One-file project scanning, dependency locations, and beginner VS Code setup |
 
 If you have write access, branch from an up-to-date `main` and push the feature branch:
 
 ```sh
 git switch main
 git pull --ff-only origin main
-git switch -c feat/06-api-docs
+git switch -c feat/17-api-docs
 
 git status
 git diff
 git add README.md
-git commit -m "#06 Document API responses"
-git push -u origin feat/06-api-docs
+git commit -m "#17 Document API responses"
+git push -u origin feat/17-api-docs
 ```
 
 Change the branch name and staged files to match your work. Open a pull request against `main`, describe the change and checks, and merge after review. Then update your local copy with `git switch main` followed by `git pull --ff-only origin main`.
@@ -245,10 +288,10 @@ If you lack write access, fork [the repository](https://github.com/vasavisingana
 ```sh
 git remote add upstream https://github.com/vasavisinganamalla/SBOM.git
 git fetch upstream
-git switch -c feat/06-api-docs upstream/main
+git switch -c feat/17-api-docs upstream/main
 git add README.md
-git commit -m "#06 Document API responses"
-git push -u origin feat/06-api-docs
+git commit -m "#17 Document API responses"
+git push -u origin feat/17-api-docs
 ```
 
 Make your edits before staging. Open the pull request from your fork's feature branch to `vasavisinganamalla/SBOM:main`.

@@ -2,27 +2,32 @@
 import json
 import os
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from zipfile import ZipFile
 
 from playwright.sync_api import expect, sync_playwright
 
 
 def main():
-    sample = Path(__file__).resolve().parents[2] / "data/samples/cyclonedx-python-sample.json"
     base_url = os.getenv("SENTINEL_WEB_URL", "http://127.0.0.1:8080")
-    with sync_playwright() as playwright:
+    with sync_playwright() as playwright, TemporaryDirectory() as directory:
+        sample = Path(directory) / "checkout-api.zip"
+        with ZipFile(sample, "w") as archive:
+            archive.writestr("checkout-api/requirements.txt", "# Runtime packages\nurllib3==1.24.1\n")
         browser = playwright.chromium.launch(executable_path=os.getenv("SENTINEL_BROWSER_EXECUTABLE"))
         page = browser.new_page(accept_downloads=True)
         page.goto(base_url)
         page.get_by_role("button", name="New scan", exact=True).click()
-        page.get_by_label("Project name").fill("Browser workflow test")
-        page.get_by_label("SBOM file").set_input_files(sample)
-        page.get_by_role("button", name="Run offline scan").click()
+        page.get_by_label("Project file").set_input_files(sample)
+        expect(page.get_by_text("Selected: checkout-api.zip", exact=True)).to_be_visible()
+        page.get_by_role("button", name="Scan project").click()
         expect(page.get_by_role("heading", name="urllib3")).to_be_visible(timeout=30_000)
         search = page.get_by_role("searchbox", name="Search dependencies or advisories")
         search.fill("no-matching-dependency")
         expect(page.get_by_text("No findings match the current filters.")).to_be_visible()
         search.fill("urllib3")
         expect(page.get_by_role("link", name="NVD", exact=True)).to_be_visible()
+        expect(page.get_by_text("checkout-api/requirements.txt:2", exact=True)).to_be_visible()
         page.get_by_label("Review note").fill("Reviewed in the browser workflow test")
         page.get_by_role("button", name="Save review").click()
         expect(page.get_by_text("Review saved.")).to_be_visible()

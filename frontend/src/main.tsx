@@ -5,7 +5,7 @@ import cytoscape from 'cytoscape';
 import './style.css';
 
 type Project = { id: string; name: string };
-type Component = { ref: string; name: string; version: string | null; purl: string | null; dependency_depth: number | null; dependency_path: string[] };
+type Component = { ref: string; name: string; version: string | null; purl: string | null; dependency_depth: number | null; dependency_path: string[]; dependency_locations?: string[] };
 type Finding = {
   id: string; rank: number; component: Component; advisory_id: string; severity: string;
   priority_score: number; urgent: boolean; known_exploited: boolean | null; recommended_action: string;
@@ -164,13 +164,21 @@ function FindingDetail({ finding, example, close, save, busy, feedback }: {
       {!example && finding.known_exploited == null && <p className="muted">Known exploitation status is unknown.</p>}
     </section>
     <section>
+      <h3>File locations in your project</h3>
+      {component.dependency_locations?.length ? <ul className="evidence-list">
+        {component.dependency_locations.map(location => <li key={location}><code>{location}</code></li>)}
+      </ul> : <p className="muted">No dependency file location was recorded for this finding.</p>}
+      {reach.symbol_evidence?.length ? <><h4>Affected-symbol call sites</h4><ul className="evidence-list">
+        {reach.symbol_evidence.map((site, i) =>
+          <li key={i}><code>{site.file}:{site.line}</code> · {site.symbol}</li>)}
+      </ul></> : <p className="muted">A dependency declaration identifies the affected version. Source call sites require separate evidence.</p>}
+    </section>
+    <section>
       <h3>Dependency path</h3>
       {component.dependency_path.length ? <ol className="path">{component.dependency_path.map((name, i) =>
         <li key={i} style={{paddingInlineStart: Math.min(i, 4) * 12}}>{i ? '↳ ' : ''}{name}{i === component.dependency_path.length - 1 && component.version ? ` · v${component.version}` : ''}</li>)}</ol> :
         <p>No path from a declared application root.</p>}
       <p className="muted">{reachability[reach.status] ?? labelCase(reach.status)}</p>
-      {reach.symbol_evidence?.length ? <ul className="evidence-list">{reach.symbol_evidence.map((site, i) =>
-        <li key={i}>{site.symbol} · {site.file}:{site.line}</li>)}</ul> : null}
     </section>
     <section>
       <h3>Recommended action</h3><p>Review how the application uses this dependency and check applicable fixes.</p>
@@ -194,7 +202,6 @@ function FindingDetail({ finding, example, close, save, busy, feedback }: {
 function App() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [project, setProject] = useState('');
-  const [newName, setNewName] = useState('');
   const [file, setFile] = useState<File>();
   const [ranker, setRanker] = useState('baseline');
   const [scan, setScan] = useState<Scan>();
@@ -284,17 +291,14 @@ function App() {
     event.preventDefault();
     if (!file) return;
     void run(async () => {
-      let id = project;
-      if (!id) {
-        const created = await api<Project>('/projects', post({ name: newName }));
-        setProjects(current => [...current, created]);
-        activateProject(created.id);
-        id = created.id;
-      }
       const body = new FormData();
       body.append('file', file);
-      const upload = await api<{ id: string }>(`/projects/${id}/sbom`, { method: 'POST', body });
-      let job = await api<ScanJob>(`/projects/${id}/jobs`, post({ sbom_id: upload.id, ranker }));
+      body.append('ranker', ranker);
+      const uploaded = await api<{project: Project; job: ScanJob}>('/project-scans', { method: 'POST', body });
+      setProjects(current => [...current, uploaded.project]);
+      activateProject(uploaded.project.id);
+      show();
+      let job = uploaded.job;
       try {
         while (job.status === 'queued' || job.status === 'running') {
           setScanProgress(job.status === 'queued' ? 'Scan queued. Keep the local worker running.' : 'Analyzing the SBOM offline…');
@@ -386,17 +390,18 @@ function App() {
         <button className="secondary new-scan" onClick={newScan} disabled={busy}><Icon name="plus" />New scan</button>
       </header>
       {(uploadOpen || scanProgress || error) && <div className="notice-area">
-        {uploadOpen && <form className="panel controls" onSubmit={submit}>
-          <label>Project<select disabled={busy} value={project} onChange={event => chooseProject(event.target.value)}>
-            <option value="">New project</option>{projects.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}
-          </select></label>
-          {!project && <label>Project name<input required maxLength={120} value={newName}
-            onChange={event => setNewName(event.target.value)} placeholder="checkout-api" /></label>}
-          <label>SBOM file<input required type="file" accept=".json,application/json" onChange={event => setFile(event.target.files?.[0])} /></label>
-          <label>Ranker<select value={ranker} onChange={event => setRanker(event.target.value)}>
-            {Object.entries(rankers).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-          </select></label>
-          <button className="primary" disabled={busy}>Run offline scan</button>
+        {uploadOpen && <form className="panel controls upload-project" onSubmit={submit}
+          onDragOver={event => event.preventDefault()} onDrop={event => {
+            event.preventDefault();
+            if (!busy && event.dataTransfer.files.length === 1) setFile(event.dataTransfer.files[0]);
+          }}>
+          <div className="upload-file"><label>Project file
+            <input type="file" disabled={busy} accept=".zip,.json,.txt"
+              onChange={event => setFile(event.target.files?.[0])} />
+          </label>
+          <p className="muted">Choose or drop a project ZIP, npm package-lock.json, pinned requirements.txt, or an SBOM JSON.</p>
+          {file && <p><strong>Selected:</strong> {file.name}</p>}</div>
+          <button className="primary" disabled={busy || !file}>Scan project</button>
           <button type="button" className="icon-button cancel" aria-label="Close scan form" disabled={busy}
             onClick={() => { setUploadOpen(false); setFile(undefined); }}><Icon name="close" /></button>
         </form>}
@@ -435,8 +440,8 @@ function App() {
                   {Object.keys(Object.values(evaluation.metrics)[0] ?? {}).map(metric => <td key={metric}>{metrics[metric]?.toFixed(3) ?? '—'}</td>)}</tr>)}</tbody>
               </table></div>}
             </section> : !active ? <section className="panel empty">
-              <p>Upload a CycloneDX or SPDX JSON file to run your first scan.</p>
-              <div className="actions"><button className="primary" onClick={newScan}>Upload SBOM</button>
+              <p>Choose a project ZIP or dependency file to find and rank vulnerabilities.</p>
+              <div className="actions"><button className="primary" onClick={newScan}>Upload project</button>
                 <button className="secondary" onClick={openExample}>Open example</button></div>
             </section> : view === 'Overview' ? <section>
               <div className="stats">{([['Components', active.summary.total_components], ['Findings', active.summary.total_findings],

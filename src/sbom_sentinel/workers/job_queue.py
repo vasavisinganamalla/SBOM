@@ -11,11 +11,16 @@ VISIBLE_FIELDS = "id, project_id, status, scan_id, error, attempts, created_at"
 
 
 def enqueue(project_id, sbom_id, ranker):
-    job_id = uuid4().hex
     with db() as conn:
-        conn.execute("INSERT INTO jobs (id, project_id, sbom_id, ranker) VALUES (?, ?, ?, ?)",
-                     (job_id, project_id, sbom_id, ranker))
+        job_id = store_job(conn, project_id, sbom_id, ranker)
     return job_status(job_id)
+
+
+def store_job(conn, project_id, sbom_id, ranker):
+    job_id = uuid4().hex
+    conn.execute("INSERT INTO jobs (id, project_id, sbom_id, ranker) VALUES (?, ?, ?, ?)",
+                 (job_id, project_id, sbom_id, ranker))
+    return job_id
 
 
 def job_status(job_id):
