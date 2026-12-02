@@ -7,9 +7,10 @@ import os
 import shutil
 import tempfile
 from datetime import UTC, datetime
+from http.client import HTTPException
 from pathlib import Path
 from urllib.request import urlopen
-from zipfile import ZipFile
+from zipfile import BadZipFile, ZipFile
 
 from cvss import CVSS2, CVSS3, CVSS4
 from packaging.utils import canonicalize_name
@@ -24,24 +25,38 @@ FEEDS = {
 }
 
 
+def download_snapshot(directory, name, url):
+    with tempfile.TemporaryDirectory(dir=directory) as temp:
+        target = Path(temp) / name
+        with urlopen(url, timeout=90) as response, target.open("wb") as output:
+            shutil.copyfileobj(response, output)
+        if name.endswith(".zip"):
+            with ZipFile(target) as archive:
+                if not archive.namelist():
+                    raise ValueError("Empty OSV snapshot")
+        elif name == "kev.json":
+            if not isinstance(json.loads(target.read_bytes()).get("vulnerabilities"), list):
+                raise ValueError("Invalid CISA KEV catalog")
+        else:
+            with gzip.open(target, "rt", encoding="utf-8") as stream:
+                if not stream.readline().startswith("#"):
+                    raise ValueError("Invalid EPSS snapshot header")
+                if not {"cve", "epss", "percentile"} <= set(stream.readline().strip().split(",")):
+                    raise ValueError("Invalid EPSS CSV columns")
+        os.replace(target, directory / name)
+
+
 def sync(directory):
     directory.mkdir(parents=True, exist_ok=True)
+    failed = []
     for name, url in FEEDS.items():
-        with tempfile.TemporaryDirectory(dir=directory) as temp:
-            target = Path(temp) / name
-            with urlopen(url, timeout=90) as response, target.open("wb") as output:
-                shutil.copyfileobj(response, output)
-            if name.endswith(".zip"):
-                with ZipFile(target) as archive:
-                    if not archive.namelist():
-                        raise ValueError(f"Empty snapshot for {name}")
-            elif name == "kev.json":
-                json.loads(target.read_bytes())["vulnerabilities"]
-            else:
-                with gzip.open(target, "rt") as stream:
-                    if not stream.readline().startswith("#"):
-                        raise ValueError("Invalid EPSS snapshot header")
-            os.replace(target, directory / name)
+        try:
+            download_snapshot(directory, name, url)
+        except (OSError, ValueError, BadZipFile, EOFError, HTTPException) as error:
+            failed.append(f"{name}: {error}")
+    if failed:
+        raise RuntimeError("Some snapshots could not be refreshed. Previous files are preserved.\n"
+                           + "\n".join(failed))
 
 
 def package_key(ecosystem, name):

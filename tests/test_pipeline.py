@@ -82,3 +82,26 @@ def test_version_boundaries_and_fixed_version():
     assert affected_version("npm", "1.1.0", affected) == (True, "1.3.0")
     assert affected_version("npm", "1.2.0", affected) == (True, "1.3.0")
     assert affected_version("npm", "1.3.0", affected) == (False, None)
+
+
+def test_sync_keeps_previous_feed_and_attempts_remaining_feeds(tmp_path, monkeypatch):
+    from io import BytesIO
+
+    import pytest
+
+    from sbom_sentinel import intelligence
+
+    previous = tmp_path / "npm.zip"
+    previous.write_bytes(b"previous snapshot")
+    monkeypatch.setattr(intelligence, "FEEDS", {"npm.zip": "unavailable", "kev.json": "available"})
+
+    def open_feed(url, timeout):
+        if url == "unavailable":
+            raise ConnectionResetError("test connection reset")
+        return BytesIO(b'{"vulnerabilities": []}')
+
+    monkeypatch.setattr(intelligence, "urlopen", open_feed)
+    with pytest.raises(RuntimeError, match="npm.zip"):
+        intelligence.sync(tmp_path)
+    assert previous.read_bytes() == b"previous snapshot"
+    assert json.loads((tmp_path / "kev.json").read_bytes()) == {"vulnerabilities": []}
