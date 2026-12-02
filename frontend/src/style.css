@@ -164,3 +164,6 @@ small { display: block; font-size: 11px; }
 }
 .upload-project input[type=file] { width: 100%; }
 .upload-project .primary { justify-self: start; }
+.queue-empty { text-align: left; padding: 8px 4px; }
+.queue-empty p { margin-top: 6px; }
+.queue-empty button { margin-top: 10px; }

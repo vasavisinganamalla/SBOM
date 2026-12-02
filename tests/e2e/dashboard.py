@@ -25,6 +25,8 @@ def main():
         search = page.get_by_role("searchbox", name="Search dependencies or advisories")
         search.fill("no-matching-dependency")
         expect(page.get_by_text("No findings match the current filters.")).to_be_visible()
+        page.get_by_role("button", name="Clear filters").click()
+        expect(page.get_by_role("heading", name="urllib3")).to_be_visible()
         search.fill("urllib3")
         expect(page.get_by_role("link", name="NVD", exact=True)).to_be_visible()
         expect(page.get_by_text("checkout-api/requirements.txt:2", exact=True)).to_be_visible()
