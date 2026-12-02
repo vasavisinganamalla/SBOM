@@ -14,7 +14,7 @@ from ..database.connection import db
 from ..services.scans import analyze_upload, save_scan
 from ..workers.job_queue import enqueue, job_status
 from ..ingestion import MAX_UPLOAD, ingest
-from ..reports import investigation_csv
+from ..reports import investigation_csv, investigation_html, investigation_vex
 
 app = FastAPI(title="SBOM Sentinel", version="0.1.0")
 PREFIX = "/api/v1"
@@ -152,11 +152,32 @@ def export_labels(scan_id: str):
 
 
 @app.get(PREFIX + "/scans/{scan_id}/reports")
-def export_report(scan_id: str, format: Literal["json", "csv"] = "json"):
+def export_report(scan_id: str, format: Literal["json", "csv", "html", "vex"] = "json",
+                  product_purl: str | None = None):
     result = scan(scan_id)
     if format == "csv":
         return Response(investigation_csv(result), media_type="text/csv",
                         headers={"Content-Disposition": 'attachment; filename="sentinel-report.csv"'})
+    if format == "html":
+        with db() as conn:
+            reviews = dict(conn.execute("""
+                SELECT findings.id, feedback.priority
+                FROM findings JOIN feedback ON feedback.rowid = (
+                    SELECT rowid FROM feedback WHERE finding_id=findings.id ORDER BY rowid DESC LIMIT 1
+                ) WHERE findings.scan_id=?
+            """, (scan_id,)).fetchall())
+        return Response(investigation_html(result, reviews), media_type="text/html", headers={
+            "Content-Disposition": 'attachment; filename="sentinel-report.html"',
+            "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'",
+            "X-Content-Type-Options": "nosniff",
+        })
+    if format == "vex":
+        try:
+            document = investigation_vex(result, product_purl)
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+        return Response(json.dumps(document, indent=2), media_type="application/openvex+json",
+                        headers={"Content-Disposition": 'attachment; filename="sentinel-openvex.json"'})
     return Response(json.dumps(result, indent=2), media_type="application/json",
                     headers={"Content-Disposition": 'attachment; filename="sentinel-report.json"'})
 
