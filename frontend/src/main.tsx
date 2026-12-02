@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import cytoscape from 'cytoscape';
 import './style.css';
+import { readProjectFolder } from './projectFiles';
 
 type Project = { id: string; name: string };
 type Component = { ref: string; name: string; version: string | null; purl: string | null; dependency_depth: number | null; dependency_path: string[]; dependency_locations?: string[] };
@@ -207,7 +208,8 @@ function App() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [project, setProject] = useState('');
   const [file, setFile] = useState<File>();
-  const [folder, setFolder] = useState<File[]>([]);
+  const [folder, setFolder] = useState<Awaited<ReturnType<typeof readProjectFolder>>>([]);
+  const [readingFolder, setReadingFolder] = useState(false);
   const [ranker, setRanker] = useState('baseline');
   const [scan, setScan] = useState<Scan>();
   const [example, setExample] = useState(false);
@@ -298,7 +300,7 @@ function App() {
     void run(async () => {
       const body = new FormData();
       if (file) body.append('file', file);
-      folder.forEach(item => body.append('files', item, item.webkitRelativePath || item.name));
+      folder.forEach(item => body.append('files', item.file, item.path));
       body.append('ranker', ranker);
       const uploaded = await api<{project: Project; job: ScanJob}>('/project-scans', { method: 'POST', body });
       setProjects(current => [...current, uploaded.project]);
@@ -400,35 +402,48 @@ function App() {
         <div className="scan-actions">
           <button className="secondary new-scan" onClick={() => uploadOpen ? setUploadOpen(false) : newScan()}
             aria-expanded={uploadOpen} disabled={busy}><Icon name="plus" />New scan</button>
-          {uploadOpen && <form className="panel upload-project" onSubmit={submit}
-            onDragOver={event => event.preventDefault()} onDrop={event => {
+          {uploadOpen && <form className="panel upload-project" onSubmit={submit}>
+            <label className="upload-drop" onDragOver={event => event.preventDefault()} onDrop={event => {
               event.preventDefault();
-              if (!busy && event.dataTransfer.files.length === 1) {
-                setFolder([]); setFile(event.dataTransfer.files[0]);
+              if (busy || readingFolder) return;
+              const {items, files} = event.dataTransfer;
+              if (items.length > 1 || files.length > 1) {
+                setError('Drop one folder, ZIP, or file at a time.');
+                return;
+              }
+              const entry = items[0]?.webkitGetAsEntry?.();
+              if (entry?.isDirectory) {
+                setFile(undefined);
+                setFolder([]);
+                setError('');
+                setReadingFolder(true);
+                void readProjectFolder(entry).then(found => {
+                  setFolder(found);
+                  if (!found.length) setError('No supported files found in this folder.');
+                }).catch(failure => setError(failure instanceof Error ? failure.message : 'Could not read this folder. Try a ZIP.'))
+                  .finally(() => setReadingFolder(false));
+              } else if (files[0]?.size || (files[0] && entry?.isFile)) {
+                setError('');
+                setFolder([]);
+                setFile(files[0]);
+              } else {
+                setError('Could not read the drop. If your browser does not support folders, ZIP the folder and choose it here.');
               }
             }}>
-            <label>Project file
-              <input type="file" disabled={busy} accept=".zip,.json,.txt,.yaml,.py,.js,.jsx,.mjs,.cjs"
-                onChange={event => { setFolder([]); setFile(event.target.files?.[0]); }} />
-            </label>
-            <label>Project folder
-              <input type="file" disabled={busy} ref={element => { element?.setAttribute('webkitdirectory', ''); }}
+              <span>Project upload</span>
+              <input type="file" aria-label="Project upload" disabled={busy || readingFolder}
+                accept=".zip,.json,.txt,.yaml,.py,.js,.jsx,.mjs,.cjs"
                 onChange={event => {
-                  setFile(undefined);
-                  const files = Array.from(event.target.files ?? []);
-                  const supported = files.filter(item => {
-                    const path = item.webkitRelativePath;
-                    return !path.split('/').some(part => ['node_modules', '.git', '.venv', 'venv', 'dist', 'build', '__pycache__'].includes(part))
-                      && /(?:\.(?:py|js|jsx|mjs|cjs)|(?:^|\/)(?:package-lock\.json|pnpm-lock\.yaml|requirements[^/]*\.txt))$/i.test(path);
-                  });
-                  setFolder(supported);
-                  setError(files.length && !supported.length ? 'No supported files found in this folder.' : '');
+                  const chosen = event.target.files?.[0];
+                  if (!chosen) return;
+                  setError(''); setFolder([]); setFile(chosen);
                 }} />
+              <span className="muted">Drop a folder, ZIP, or file here. Click to choose a ZIP or file.</span>
             </label>
-            <p className="muted">Choose a folder, ZIP, source file, or dependency manifest.</p>
+            {readingFolder && <p role="status">Reading folder…</p>}
             {file && <p><strong>Selected:</strong> {file.name}</p>}
             {folder.length > 0 && <p><strong>Selected:</strong> {folder.length} supported files</p>}
-            <button className="primary" disabled={busy || (!file && !folder.length)}>Scan project</button>
+            <button className="primary" disabled={busy || readingFolder || (!file && !folder.length)}>Scan project</button>
           </form>}
         </div>
       </header>

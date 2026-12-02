@@ -108,7 +108,7 @@ Open the [local dashboard](http://127.0.0.1:5173). The [API health endpoint](htt
 ### Step 6 · Choose a project file and scan
 
 1. To try it immediately, use [the included sample](data/samples/cyclonedx-python-sample.json). For your own project, ZIP its folder with its dependency files and leave out `node_modules`, `.venv`, build output and secrets. For a single project, you can upload its dependency file directly.
-2. Click **New scan**. The upload menu opens beside the button. Choose **Project folder**, or choose or drop a ZIP or individual file under **Project file**. Click **Scan project**.
+2. Click **New scan**. Use the single **Project upload** area beside it. Drop a folder, ZIP, or file there, or click to choose a ZIP or file. If folder drop is unavailable in your browser, ZIP the folder first. Click **Scan project**.
 3. In **Investigation queue**, select a finding. Read **Why this ranks here**, open **Score breakdown**, and check **File locations in your project**.
 4. Open **Reports** to download JSON, CSV, HTML, or OpenVEX. Save a **Human review** first if you need reviewed labels.
 5. Press **Ctrl+C** in each terminal when you are finished. Next time, start again at Step 5. Refresh the data from Step 4 when you want newer advisories.
