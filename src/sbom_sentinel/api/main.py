@@ -1,8 +1,6 @@
 """Local REST API and SQLite persistence."""
 import json
 import os
-import sqlite3
-from contextlib import contextmanager
 from pathlib import Path
 from typing import Literal
 from uuid import uuid4
@@ -11,39 +9,15 @@ from fastapi import FastAPI, HTTPException, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from ..analysis import METHODS, analyze
-from ..cli import DEFAULT_DATA, DEFAULT_MODEL
+from ..analysis import METHODS
+from ..database.connection import db
+from ..services.scans import analyze_upload, save_scan
+from ..workers.job_queue import enqueue, job_status
 from ..ingestion import MAX_UPLOAD, ingest
 from ..reports import investigation_csv
 
 app = FastAPI(title="SBOM Sentinel", version="0.1.0")
 PREFIX = "/api/v1"
-
-
-@contextmanager
-def db():
-    path = Path(os.getenv("SENTINEL_DB", "data/sentinel.sqlite"))
-    path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path)
-    conn.row_factory = sqlite3.Row
-    try:
-        conn.execute("PRAGMA foreign_keys=ON")
-        conn.executescript("""
-            CREATE TABLE IF NOT EXISTS projects (id TEXT PRIMARY KEY, name TEXT NOT NULL);
-            CREATE TABLE IF NOT EXISTS sboms (id TEXT PRIMARY KEY, project_id TEXT NOT NULL
-                REFERENCES projects(id), body TEXT NOT NULL);
-            CREATE TABLE IF NOT EXISTS scans (id TEXT PRIMARY KEY, project_id TEXT NOT NULL
-                REFERENCES projects(id), report TEXT NOT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP);
-            CREATE TABLE IF NOT EXISTS findings (id TEXT PRIMARY KEY, scan_id TEXT NOT NULL
-                REFERENCES scans(id), body TEXT NOT NULL);
-            CREATE TABLE IF NOT EXISTS feedback (id TEXT PRIMARY KEY, finding_id TEXT NOT NULL
-                REFERENCES findings(id), priority INTEGER NOT NULL, note TEXT NOT NULL,
-                created_at TEXT DEFAULT CURRENT_TIMESTAMP);
-        """)
-        with conn:
-            yield conn
-    finally:
-        conn.close()
 
 
 def get_row(sql, args):
@@ -122,18 +96,27 @@ def create_scan(project_id: str, request: Scan):
     row = get_row("SELECT sboms.body, projects.name FROM sboms JOIN projects ON projects.id=sboms.project_id "
                   "WHERE sboms.project_id=? AND sboms.id=?", (project_id, request.sbom_id))
     try:
-        health_path = os.getenv("SENTINEL_HEALTH")
-        package_health = json.loads(Path(health_path).read_bytes()) if health_path else None
-        result = analyze(json.loads(row["body"]), Path(os.getenv("SENTINEL_DATA", str(DEFAULT_DATA))),
-                         row["name"], request.ranker,
-                         Path(os.getenv("SENTINEL_MODEL", str(DEFAULT_MODEL))), package_health)
+        result = analyze_upload(row["body"], row["name"], request.ranker)
     except (ValueError, ImportError) as error:
         raise HTTPException(422, str(error)) from error
     with db() as conn:
-        conn.execute("INSERT INTO scans (id, project_id, report) VALUES (?, ?, ?)",
-                     (result["scan_id"], project_id, json.dumps(result)))
-        conn.executemany("INSERT INTO findings VALUES (?, ?, ?)",
-                         [(f["id"], result["scan_id"], json.dumps(f)) for f in result["investigation_queue"]])
+        save_scan(conn, project_id, result)
+    return result
+
+
+@app.post(PREFIX + "/projects/{project_id}/jobs", status_code=202)
+def start_scan_job(project_id: str, request: Scan):
+    if request.ranker not in METHODS:
+        raise HTTPException(422, "Unknown ranking method")
+    get_row("SELECT id FROM sboms WHERE project_id=? AND id=?", (project_id, request.sbom_id))
+    return enqueue(project_id, request.sbom_id, request.ranker)
+
+
+@app.get(PREFIX + "/jobs/{job_id}")
+def read_job(job_id: str):
+    result = job_status(job_id)
+    if result is None:
+        raise HTTPException(404, "Job not found")
     return result
 
 

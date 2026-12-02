@@ -20,6 +20,7 @@ type Scan = {
   components: Component[]; graph: GraphData; investigation_queue: Finding[];
 };
 type Evaluation = { scan_groups: number; metrics: Record<string, Record<string, number>> };
+type ScanJob = { id: string; status: 'queued' | 'running' | 'completed' | 'failed'; scan_id: string | null; error: string | null };
 const views = ['Investigation queue', 'SBOM inventory', 'Dependency graph', 'Model evaluation'] as const;
 
 async function api<T>(path: string, init?: RequestInit): Promise<T> {
@@ -71,6 +72,7 @@ function App() {
   const [evaluation, setEvaluation] = useState<Evaluation>();
   const [evaluationMessage, setEvaluationMessage] = useState('');
   const [busy, setBusy] = useState(false);
+  const [scanProgress, setScanProgress] = useState('');
   const [error, setError] = useState('');
   const [feedback, setFeedback] = useState('');
   useEffect(() => { api<Project[]>('/projects').then(setProjects).catch(error => setError(error.message)); }, []);
@@ -110,8 +112,19 @@ function App() {
       const body = new FormData();
       body.append('file', file);
       const upload = await api<{ id: string }>(`/projects/${id}/sbom`, { method: 'POST', body });
-      show(await api<Scan>(`/projects/${id}/scans`, post({ sbom_id: upload.id, ranker })));
-      setView(views[0]);
+      let job = await api<ScanJob>(`/projects/${id}/jobs`, post({ sbom_id: upload.id, ranker }));
+      try {
+        while (job.status === 'queued' || job.status === 'running') {
+          setScanProgress(job.status === 'queued' ? 'Scan queued. Keep the local worker running.' : 'Analyzing the SBOM offline…');
+          await new Promise(resolve => window.setTimeout(resolve, 1000));
+          job = await api<ScanJob>(`/jobs/${job.id}`);
+        }
+        if (!job.scan_id) throw new Error(job.error ?? 'Scan job failed.');
+        show(await api<Scan>(`/scans/${job.scan_id}`));
+        setView(views[0]);
+      } finally {
+        setScanProgress('');
+      }
     });
   }
   function chooseProject(id: string) {
@@ -153,6 +166,7 @@ function App() {
         <button className="primary" disabled={busy}>{busy ? 'Working…' : 'Run offline scan'}</button>
       </form>
       {error && <p role="alert" className="error">{error}</p>}
+      {scanProgress && <p role="status">{scanProgress}</p>}
       {scan && <>
         <section className="stats" aria-label="Scan summary">
           {[['Components', scan.summary.total_components], ['Findings', scan.summary.total_findings],

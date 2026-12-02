@@ -56,7 +56,13 @@ Start the API from the repository root with your Python environment active:
 python -m uvicorn sbom_sentinel.api.main:app --host 127.0.0.1 --port 8000
 ```
 
-In a second terminal, from the same repository:
+In a second terminal, activate the same Python environment and start the scan worker from the repository root:
+
+```sh
+python -m sbom_sentinel worker
+```
+
+In a third terminal, from the same repository:
 
 ```sh
 cd frontend
@@ -115,6 +121,7 @@ Run these from the repository root. Use `python -m sbom_sentinel --help` to list
 | Command | Purpose |
 | --- | --- |
 | `python -m sbom_sentinel sync-data` | Refresh OSV, CISA KEV, and FIRST EPSS snapshots. |
+| `python -m sbom_sentinel worker` | Process queued dashboard scans. Use `--once` to process at most one job. |
 | `python -m sbom_sentinel analyze --offline --sbom my-sbom.json` | Analyze a JSON SBOM and print a report. |
 | `python -m sbom_sentinel analyze --offline --repository /path/to/checkout` | Generate a CycloneDX SBOM with Syft and analyze the local checkout. |
 | `python -m sbom_sentinel import-nvd --feed /path/to/feed.json.gz` | Index a downloaded NVD CVE 2.0 payload in the local data directory. Accepts JSON or gzip. |
@@ -139,7 +146,7 @@ Set these environment variables **before** starting the API. Paths are relative 
 | `SENTINEL_MODEL` | `artifacts/models/ranker.json` | Model used by the dashboard's XGBoost ranker. The CLI accepts `--model`. |
 | `SENTINEL_EVALUATION` | `artifacts/metrics/evaluation.json` | Report shown in **Model evaluation** |
 
-The dashboard targets the API on port 8000. Both servers are intended for a trusted local user on loopback.
+The dashboard targets the API on port 8000. Keep the API and worker pointed at the same SQLite database. The app is intended for a trusted local user on loopback.
 
 ### Repository map
 
@@ -179,6 +186,7 @@ The report includes NDCG, precision and recall at 5 and 10, MAP, MRR, Kendall's 
 | #03 | `feat/03-feature-engineering` | Versioned features and JSONL export |
 | #04 | `feat/04-nvd-enrichment` | Offline NVD severity index |
 | #05 | `feat/05-readme` | Setup, usage, and contributor documentation |
+| #06 | `feat/06-scan-worker` | Durable scan queue, background worker, and dashboard progress |
 
 If you have write access, branch from an up-to-date `main` and push the feature branch:
 
@@ -226,6 +234,7 @@ Stage only files needed for the change. Keep generated reports, scratch datasets
 | Symptom | What to check |
 | --- | --- |
 | Dashboard cannot load projects | Confirm the API health endpoint responds and the backend runs on port 8000. |
+| Scan stays queued | Start `python -m sbom_sentinel worker` with the same database as the API. |
 | The scan finds zero advisories | Check the listed snapshots, coverage count, and versioned PURLs in the SBOM. Sync the relevant ecosystem and retry. |
 | The upload is rejected | Use CycloneDX or SPDX 2.x JSON under the 20 MiB upload limit. |
 | The dashboard's XGBoost ranker or evaluation fails | Install the ML extra and create the model or evaluation file listed in local configuration. |
