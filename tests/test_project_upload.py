@@ -16,6 +16,18 @@ def archives(files):
     return buffer.getvalue()
 
 
+def test_project_zip_can_exceed_previous_request_limit(tmp_path, monkeypatch):
+    monkeypatch.setenv("SENTINEL_DB", str(tmp_path / "test.sqlite"))
+    archive = archives({
+        "project/assets/video.bin": bytes(22 * 1024 * 1024),
+        "project/requirements.txt": "requests==2.19.0\n",
+    })
+    with TestClient(app) as client:
+        response = client.post("/api/v1/project-scans", files={"file": ("project.zip", archive)})
+        assert response.status_code == 202, response.text
+        assert response.json()["project"]["name"] == "project"
+
+
 def test_project_zip_upload_ranks_findings_with_dependency_locations(tmp_path, monkeypatch):
     monkeypatch.setenv("SENTINEL_DB", str(tmp_path / "test.sqlite"))
     monkeypatch.setenv("SENTINEL_DATA", str(tmp_path))

@@ -155,6 +155,8 @@ To debug with breakpoints, stop the regular API or worker task first. Open **Run
 
 Folders and ZIPs also get a static source scan for Python and JavaScript. It identifies a limited set of patterns, including dynamic evaluation, Python pickle deserialization, and shell-enabled subprocess calls. Each result includes its rule, explanation, and file, line, and column. These are candidates for review. The scanner reads supported files without executing the project and skips installed dependencies and build outputs. Check **Overview** for advisory coverage, source-file counts, and parse errors. Dependency advisory matching still needs resolved package versions.
 
+Project ZIPs can be up to **100 MiB**. The ZIP can contain up to 20 MiB of supported source and 5 MiB of dependency manifests. Direct folder uploads have a 20 MiB total limit. If your upload is bigger, leave out media, build output, installed packages, and the `.git` directory, then ZIP the project again.
+
 ## Verified SBOM comparison
 
 The regular dashboard scan uses the dependency files you upload. The optional comparison is a separate command in the VS Code terminal. It compares the inventories from Syft and Trivy and uses a lockfile-derived inventory as evidence when you supply one.
