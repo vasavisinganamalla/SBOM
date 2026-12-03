@@ -21,4 +21,9 @@
 #
 # First-run datasets: python -m sbom_sentinel sync-data
 # Optional features: pip install ".[dev]" for pytest, ".[ml]" for XGBoost,
-# or ".[e2e]" for Playwright. Syft is only needed for CLI SBOM generation.
+# or ".[e2e]" for Playwright.
+# Optional standalone tools for the verified inventory comparison:
+# Syft: https://oss.anchore.com/docs/installation/
+# Trivy: https://trivy.dev/latest/getting-started/installation/
+# Verify them with: syft version
+# and: trivy --version

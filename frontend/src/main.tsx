@@ -19,6 +19,7 @@ type Finding = {
 };
 type GraphData = { nodes: { id: string; name: string; root: boolean }[]; edges: { source: string; target: string }[] };
 type Scan = {
+  coverage_status?: 'complete_for_inventory' | 'partial' | 'no_coverage';
   scan_id: string; project: string; ranking_method: string; sources: Record<string, unknown>;
   summary: { total_components: number; total_findings: number; urgent_findings: number; components_with_osv_coverage: number };
   source_scan?: {files_scanned: number; parse_errors: string[]};
@@ -491,6 +492,8 @@ function App() {
                 ['Urgent', active.summary.urgent_findings], ['OSV snapshot coverage', active.summary.components_with_osv_coverage]] as const)
                 .map(([label, value]) => <div className="panel" key={label}><span>{label}</span><strong>{example && label === 'OSV snapshot coverage' ? '—' : value}</strong></div>)}</div>
               <section className="panel"><h3>Analysis context</h3><p>Ranker · {rankers[active.ranking_method] ?? active.ranking_method}</p>
+                {active.coverage_status && <p>Coverage · {{complete_for_inventory: 'All inventory entries covered',
+                  partial: 'Partial coverage', no_coverage: 'No scannable inventory or source'}[active.coverage_status]}</p>}
                 <p>Local snapshots · {Object.keys(active.sources).join(', ') || (example ? 'Illustrative example' : 'None loaded')}</p>
                 {active.source_scan && <><p>Source files scanned · {active.source_scan.files_scanned}</p>
                   {active.source_scan.parse_errors.length > 0 && <p>Could not parse · {active.source_scan.parse_errors.join(', ')}</p>}</>}
