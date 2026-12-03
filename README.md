@@ -4,7 +4,7 @@
 
 SBOM Sentinel turns a software bill of materials (SBOM) into an investigation queue. It matches installed npm and PyPI package versions against published security advisories, shows how each affected dependency enters your application, and explains which findings deserve review first. The CLI, dashboard, database, and optional model run locally with free, open-source tools.
 
-[Quick start](#quick-start) · [How it works](#how-it-works) · [Tools and requirements](#tools-and-requirements) · [CLI commands](#cli-commands) · [Git workflow](#git-workflow)
+[Quick start](#quick-start) · [How it works](#how-it-works) · [Verified SBOM comparison](#verified-sbom-comparison) · [Check detection quality](#check-detection-quality) · [Model research](#feature-engineering-and-model-research)
 
 ## Quick start
 
@@ -155,6 +155,33 @@ To debug with breakpoints, stop the regular API or worker task first. Open **Run
 
 Folders and ZIPs also get a static source scan for Python and JavaScript. It identifies a limited set of patterns, including dynamic evaluation, Python pickle deserialization, and shell-enabled subprocess calls. Each result includes its rule, explanation, and file, line, and column. These are candidates for review. The scanner reads supported files without executing the project and skips installed dependencies and build outputs. Check **Overview** for advisory coverage, source-file counts, and parse errors. Dependency advisory matching still needs resolved package versions.
 
+## Verified SBOM comparison
+
+The regular dashboard scan uses the dependency files you upload. The optional comparison is a separate command in the VS Code terminal. It compares the inventories from Syft and Trivy and uses a lockfile-derived inventory as evidence when you supply one.
+
+1. Install [Syft](https://oss.anchore.com/docs/installation/) and [Trivy](https://trivy.dev/latest/getting-started/installation/) using their official instructions. Reopen the VS Code terminal and check `syft version` and `trivy --version`.
+2. Open a terminal in the SBOM Sentinel repository and activate its `.venv` as in Step 3 of the quick start.
+3. Replace `/path/to/my-project` and the lockfile path with paths to your own project. If your project has a pnpm lockfile, use `pnpm-lock.yaml` instead of `package-lock.json`.
+
+```sh
+python -m sbom_sentinel project-inventory --file "/path/to/my-project/package-lock.json" > evidence.json
+python -m sbom_sentinel compare-sboms --repository "/path/to/my-project" --evidence evidence.json > comparison.json
+```
+
+Open `comparison.json` in VS Code. A **confirmed** package appeared in a generator and in the supplied evidence. **Evidence only** means the supplied inventory lists a package that neither successful generator reported. **Generator agreement** means both tools reported it. **Needs review** means one tool reported it and the supplied evidence did not confirm it. If a tool fails, the report retains the other tool's inventory and marks the comparison partial.
+
+If you already have generator output, use `compare-sboms --syft syft.json --trivy trivy.json --evidence evidence.json`. To rank findings for the lockfile-backed inventory, upload `evidence.json` in the dashboard or run `python -m sbom_sentinel analyze --offline --sbom evidence.json`.
+
+## Check detection quality
+
+After downloading advisory data, run **Tasks: Run Task → SBOM: Run advisory benchmark** in VS Code, or run:
+
+```sh
+python -m sbom_sentinel benchmark --manifest data/benchmarks/historical-dependencies.json
+```
+
+The sample benchmark checks three advisories on affected Python and npm releases and verifies the corresponding fixed versions. See the advisory records for [Requests](https://github.com/advisories/GHSA-x84v-xcm2-53pg), [urllib3](https://osv.dev/vulnerability/PYSEC-2019-133), and [lodash](https://github.com/advisories/GHSA-35jh-r3h4-6jhm). If a benchmark component has no snapshot coverage, the benchmark stops. An unexpected advisory is listed for review because the benchmark only checks a defined list of findings. A pass measures those cases and snapshot data.
+
 ## Run with Docker Compose
 
 With Docker Engine and the Compose plugin installed, run these commands from the repository root:
@@ -277,6 +304,8 @@ python -m sbom_sentinel analyze --offline --sbom my-sbom.json --ranker ml
 
 The report includes NDCG, precision and recall at 5 and 10, MAP, MRR, Kendall's tau-b, and time per scan. The repository ships without reviewed datasets or model weights. On macOS, an XGBoost OpenMP loading error can be resolved by installing `libomp` with Homebrew.
 
+Training saves the SHA-256 fingerprint and row and group counts for its input. Evaluation records the fingerprints of both datasets, so you can identify the exact inputs behind the results. Run `python -m pytest tests/test_ml_workflow.py` after installing `.[dev,ml]` to check training, prediction, and the guard against evaluating on training projects. That test uses synthetic data to verify the workflow. Measure ranking quality with independently reviewed findings from multiple projects and dates.
+
 ## Git workflow
 
 `main` is the integration branch. Use one numbered branch per change with the format `feat/NN-short-work-name`. Use the same number in the pull request title, such as **#22 Document API responses**. Pick the next available number.
@@ -304,6 +333,7 @@ The report includes NDCG, precision and recall at 5 and 10, MAP, MRR, Kendall's 
 | #19 | `feat/19-queue-status` | Scan coverage and filter reset in the investigation queue |
 | #20 | `feat/20-unified-upload` | One upload control for folders, ZIPs, and files |
 | #21 | `feat/21-vscode-local-setup` | VS Code startup tasks, debugging, and beginner setup |
+| #22 | `feat/22-verified-sbom` | Coverage status, Syft and Trivy comparison, detection benchmark, and ML data provenance |
 
 If you have write access, branch from an up-to-date `main` and push the feature branch:
 

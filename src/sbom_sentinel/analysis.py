@@ -146,13 +146,18 @@ def analyze(document, directory, project="Local project", method="baseline", mod
         findings.sort(key=lambda finding: (finding["known_exploited"] is not True, -finding["priority_score"]))
     for position, finding in enumerate(findings, 1):
         finding["rank"] = position
+    checked = sum(bool(c["version"]) and f'{c["ecosystem"]}.zip' in coverage for c in inventory)
+    parse_errors = source_scan.get("parse_errors", [])
+    scope = "complete_for_inventory" if inventory and checked == len(inventory) and not parse_errors else "partial"
+    if not inventory and not source_scan.get("files_scanned"):
+        scope = "no_coverage"
     return {"project": project, "scan_id": scan_id, "demo_mode": False, "sbom_format": format_,
             "ranking_method": method, "ranking_version": RANKING_VERSIONS[method], "sources": coverage,
             "feature_schema_version": FEATURE_SCHEMA_VERSION,
+            "coverage_status": scope,
             "source_scan": {"files_scanned": source_scan.get("files_scanned", 0),
                             "parse_errors": source_scan.get("parse_errors", [])},
             "summary": {"total_components": len(inventory), "total_findings": len(findings),
                         "urgent_findings": sum(f["urgent"] for f in findings),
-                        "components_with_osv_coverage": sum(
-                            bool(c["version"]) and f'{c["ecosystem"]}.zip' in coverage for c in inventory)},
+                        "components_with_osv_coverage": checked},
             "components": inventory, "graph": graph, "investigation_queue": findings}

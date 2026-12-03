@@ -28,6 +28,16 @@ def main():
     worker_args.add_argument("--once", action="store_true", help="Process at most one job and exit")
     sync_args = sub.add_parser("sync-data")
     sync_args.add_argument("--data-dir", type=Path, default=DEFAULT_DATA)
+    compare_args = sub.add_parser("compare-sboms", help="Compare Syft and Trivy package inventories")
+    compare_args.add_argument("--repository", type=Path, help="Run both generators on this local directory")
+    compare_args.add_argument("--syft", type=Path, help="Previously generated Syft SBOM")
+    compare_args.add_argument("--trivy", type=Path, help="Previously generated Trivy SBOM")
+    compare_args.add_argument("--evidence", type=Path, help="Independent evidence in CycloneDX or SPDX JSON")
+    inventory_args = sub.add_parser("project-inventory", help="Convert a ZIP or lockfile into a dependency SBOM")
+    inventory_args.add_argument("--file", type=Path, required=True)
+    benchmark_args = sub.add_parser("benchmark", help="Check detection against known expected findings")
+    benchmark_args.add_argument("--manifest", type=Path, required=True)
+    benchmark_args.add_argument("--data-dir", type=Path, default=DEFAULT_DATA)
     index_args = sub.add_parser("index-osv", help="Index local OSV ZIP snapshots for faster repeated scans")
     index_args.add_argument("--data-dir", type=Path, default=DEFAULT_DATA)
     nvd_args = sub.add_parser("import-nvd", help="Index a downloaded NVD CVE 2.0 feed")
@@ -63,6 +73,34 @@ def main():
             run(args.once)
         elif args.command == "sync-data":
             sync(args.data_dir)
+        elif args.command == "compare-sboms":
+            from .verification import compare, compare_project, read_document
+
+            if args.repository and (args.syft or args.trivy):
+                raise ValueError("Use a repository or saved generator SBOMs")
+            evidence = read_document(args.evidence) if args.evidence else None
+            result = (compare_project(args.repository, evidence) if args.repository else
+                      compare(read_document(args.syft) if args.syft else None,
+                              read_document(args.trivy) if args.trivy else None, evidence))
+            print(json.dumps(result, indent=2))
+        elif args.command == "project-inventory":
+            from .ingestion import MAX_UPLOAD
+            from .project_upload import project_document
+
+            with args.file.open("rb") as stream:
+                raw = stream.read(MAX_UPLOAD + 1)
+            if len(raw) > MAX_UPLOAD:
+                raise ValueError("Project upload exceeds 20 MiB")
+            _, document = project_document(raw, args.file.name)
+            document.pop("_sentinel_source_scan", None)
+            print(json.dumps(document, indent=2))
+        elif args.command == "benchmark":
+            from .benchmark import run_benchmark
+
+            outcome = run_benchmark(args.manifest, args.data_dir)
+            print(json.dumps(outcome, indent=2))
+            if outcome["detected"] < outcome["expected"] or outcome["known_false_positives"]:
+                parser.exit(1, "The benchmark found missed findings or known false positives.\n")
         elif args.command == "index-osv":
             from .osv_index import build_index
 

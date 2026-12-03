@@ -2,7 +2,7 @@
 
 ```mermaid
 flowchart TD
-    A[SBOM upload or local Syft scan] --> B[CycloneDX and SPDX ingestion]
+    A[Project upload, SBOM, or local Syft scan] --> B[CycloneDX and SPDX ingestion]
     B --> C[Offline OSV, NVD, KEV and EPSS evidence]
     B --> D[Dependency paths and optional Python or JavaScript imports]
     B --> E[Optional curated package health snapshot]
@@ -15,11 +15,15 @@ flowchart TD
     H --> I
     I --> J[FastAPI and SQLite]
     J --> K[React dashboard, JSON export and human review]
+    A --> L[Optional Syft and Trivy comparison]
+    E2[Independent lockfile evidence] --> L
 ```
 
 Source records retain snapshot file timestamps and publisher details where provided. The weighted baseline has a 100-point maximum and stores its policy version on each scan. KEV-listed findings are always placed first and flagged for immediate investigation. The maintenance rank sum is an engineering comparison method. See the [scoring methodology](scoring_methodology.md) for weights and missing-data handling.
 
 The SQLite database keeps completed reports and review history. The dashboard queues scans and polls their status through the REST API. A separate worker renews its 15-minute claim while analysis is running. An expired claim can be retried up to three total attempts, and only the current worker can save its report. The direct REST scan endpoint and CLI also support synchronous analysis.
+
+The Overview coverage status measures which inventory entries have resolved versions and a local OSV snapshot. It also accounts for files that could not be parsed. An advisory benchmark tests listed affected and fixed releases against downloaded data. Dependency inventory comparison and ranking quality are evaluated separately from advisory detection.
 
 ## Future engineering
 

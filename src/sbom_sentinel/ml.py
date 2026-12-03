@@ -2,6 +2,7 @@
 import json
 from collections import defaultdict
 from datetime import date
+from hashlib import file_digest
 from pathlib import Path
 
 from .analysis import RANKING_VERSIONS, rank
@@ -30,8 +31,11 @@ def train(labels, model):
                group=[len(group) for group in data.values()])
     booster = ranker.get_booster()
     booster.feature_names = list(FEATURES)
+    with labels.open("rb") as stream:
+        digest = file_digest(stream, "sha256").hexdigest()
     booster.set_attr(training_projects=json.dumps(sorted({key[0] for key in data})),
-                     last_training_date=max(key[2] for key in data))
+                     last_training_date=max(key[2] for key in data),
+                     training_sha256=digest, training_groups=str(len(data)), training_rows=str(len(rows)))
     model.parent.mkdir(parents=True, exist_ok=True)
     booster.save_model(model)
 
@@ -102,4 +106,7 @@ def evaluate(labels, model):
         results[method]["kendall_tau_b"] = results[method].get("kendall_tau_b")
         results[method]["kendall_tau_scan_groups"] = len(scores["kendall_tau_b"])
         results[method]["milliseconds_per_scan"] = 1000 * (perf_counter() - started) / len(data)
-    return {"scan_groups": len(data), "metrics": results, "ranking_versions": RANKING_VERSIONS}
+    with labels.open("rb") as stream:
+        digest = file_digest(stream, "sha256").hexdigest()
+    return {"scan_groups": len(data), "metrics": results, "ranking_versions": RANKING_VERSIONS,
+            "training_data_sha256": booster.attr("training_sha256"), "evaluation_data_sha256": digest}

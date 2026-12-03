@@ -1,0 +1,44 @@
+[
+  {
+    "sbom": "../samples/cyclonedx-python-sample.json",
+    "expected": [
+      {
+        "purl": "pkg:pypi/requests@2.19.0",
+        "advisory_id": "CVE-2018-18074"
+      },
+      {
+        "purl": "pkg:pypi/urllib3@1.24.1",
+        "advisory_id": "CVE-2019-11324"
+      }
+    ]
+  },
+  {
+    "sbom": "fixed-python-sbom.json",
+    "expected": [],
+    "expected_absent": [
+      {
+        "purl": "pkg:pypi/requests@2.21.0",
+        "advisory_id": "CVE-2018-18074"
+      },
+      {
+        "purl": "pkg:pypi/urllib3@1.24.2",
+        "advisory_id": "CVE-2019-11324"
+      }
+    ]
+  },
+  {
+    "sbom": "npm-boundaries-sbom.json",
+    "expected": [
+      {
+        "purl": "pkg:npm/lodash@4.17.20",
+        "advisory_id": "CVE-2021-23337"
+      }
+    ],
+    "expected_absent": [
+      {
+        "purl": "pkg:npm/lodash@4.17.21",
+        "advisory_id": "CVE-2021-23337"
+      }
+    ]
+  }
+]

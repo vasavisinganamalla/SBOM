@@ -38,6 +38,16 @@
       "problemMatcher": []
     },
     {
+      "label": "SBOM: Run advisory benchmark",
+      "type": "process",
+      "command": "${workspaceFolder}/.venv/bin/python",
+      "windows": { "command": "${workspaceFolder}/.venv/Scripts/python.exe" },
+      "args": ["-m", "sbom_sentinel", "benchmark", "--manifest", "data/benchmarks/historical-dependencies.json"],
+      "options": { "cwd": "${workspaceFolder}", "env": { "PYTHONPATH": "${workspaceFolder}/src" } },
+      "presentation": { "panel": "dedicated" },
+      "problemMatcher": []
+    },
+    {
       "label": "SBOM: Refresh advisory data",
       "type": "process",
       "command": "${workspaceFolder}/.venv/bin/python",
