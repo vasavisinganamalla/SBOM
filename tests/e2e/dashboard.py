@@ -61,8 +61,17 @@ def main():
         expect(page.get_by_text("Selected: 1 supported files")).to_be_visible()
         page.get_by_role("button", name="Scan project").click()
         expect(page.get_by_text("parking/app.py:1:1", exact=True)).to_be_visible(timeout=30_000)
+        page.get_by_role("navigation", name="Workspace").get_by_role("button", name="Projects").click()
+        delete = page.get_by_role("button", name="Delete project parking")
+        page.once("dialog", lambda dialog: dialog.dismiss())
+        delete.click()
+        expect(delete).to_be_visible()
+        page.once("dialog", lambda dialog: dialog.accept())
+        delete.click()
+        expect(delete).to_have_count(0)
+        expect(page.get_by_role("button", name="Delete project checkout-api")).to_be_visible()
         browser.close()
-    print("Dashboard scan, evidence, review, exports, and dependency graph verified")
+    print("Dashboard scan, evidence, review, exports, dependency graph, and project deletion verified")
 
 
 if __name__ == "__main__":

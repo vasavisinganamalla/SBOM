@@ -145,6 +145,8 @@ To debug with breakpoints, stop the regular API or worker task first. Open **Run
 4. Open **Reports** to download JSON, CSV, HTML, or OpenVEX. Save a **Human review** first if you need reviewed labels.
 5. To stop, run **Tasks: Terminate Task** from the Command Palette and choose **All Tasks**, or press **Ctrl+C** in each service terminal. Next time, start again at Step 5. Refresh the data from Step 4 when you want newer advisories.
 
+To remove an old upload, open **Projects**, click **Delete** beside it, and confirm. This permanently removes that project’s saved uploads, scans, findings, and reviews from Sentinel. Your original files remain on your computer.
+
 | Upload | What Sentinel reads | Location shown |
 | --- | --- | --- |
 | Project ZIP | Supported dependency files inside the archive | Full path inside the ZIP plus a line or entry pointer |

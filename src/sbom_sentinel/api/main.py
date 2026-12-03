@@ -68,6 +68,25 @@ def create_project(project: Project):
     return result
 
 
+@app.delete(PREFIX + "/projects/{project_id}", status_code=204)
+def delete_project(project_id: str):
+    with db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        if conn.execute("SELECT 1 FROM projects WHERE id=?", (project_id,)).fetchone() is None:
+            raise HTTPException(404, "Project not found")
+        conn.execute("DELETE FROM jobs WHERE project_id=?", (project_id,))
+        conn.execute("""
+            DELETE FROM feedback WHERE finding_id IN (
+                SELECT findings.id FROM findings JOIN scans ON scans.id=findings.scan_id WHERE scans.project_id=?
+            )
+        """, (project_id,))
+        conn.execute("DELETE FROM findings WHERE scan_id IN (SELECT id FROM scans WHERE project_id=?)", (project_id,))
+        conn.execute("DELETE FROM scans WHERE project_id=?", (project_id,))
+        conn.execute("DELETE FROM sboms WHERE project_id=?", (project_id,))
+        conn.execute("DELETE FROM projects WHERE id=?", (project_id,))
+    return Response(status_code=204)
+
+
 @app.post(PREFIX + "/projects/{project_id}/sbom", status_code=201)
 def upload(project_id: str, file: UploadFile):
     get_row("SELECT id FROM projects WHERE id=?", (project_id,))

@@ -129,3 +129,27 @@ def test_zip_with_source_and_no_manifest(tmp_path, monkeypatch):
         finding, = report["investigation_queue"]
         assert finding["advisory_id"] == "JS-EVAL"
         assert finding["component"]["dependency_locations"] == ["web/index.js:1:1"]
+
+
+def test_delete_project_removes_saved_history_and_preserves_other_projects(tmp_path, monkeypatch):
+    from sbom_sentinel.database.connection import db
+
+    monkeypatch.setenv("SENTINEL_DB", str(tmp_path / "test.sqlite"))
+    monkeypatch.setenv("SENTINEL_DATA", str(tmp_path))
+    with TestClient(app) as client:
+        other = client.post("/api/v1/projects", json={"name": "Keep this project"}).json()
+        uploaded = client.post("/api/v1/project-scans", files={"file": ("example.py", "eval(value)\n")}).json()
+        assert run_once()
+        project_path = "/api/v1/projects/" + uploaded["project"]["id"]
+        job_path = "/api/v1/jobs/" + uploaded["job"]["id"]
+        report_path = "/api/v1/scans/" + client.get(job_path).json()["scan_id"]
+        finding, = client.get(report_path).json()["investigation_queue"]
+        feedback_path = "/api/v1/findings/" + finding["id"] + "/feedback"
+        assert client.post(feedback_path, json={"priority": 2, "note": "Needs review"}).status_code == 201
+        assert client.delete(project_path).status_code == 204
+        assert client.delete(project_path).status_code == 404
+        assert client.get(job_path).status_code == client.get(report_path).status_code == 404
+        assert client.get("/api/v1/projects").json() == [other]
+        with db() as conn:
+            for table in ("jobs", "sboms", "scans", "findings", "feedback"):
+                assert conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
