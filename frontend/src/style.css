@@ -122,10 +122,13 @@ small { display: block; font-size: 11px; }
 .detail form button { justify-self: start; }
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(115px, 1fr)); gap: 10px; margin-bottom: 15px; }
 .stats strong { display: block; font-size: 1.8rem; }
-.project-history-item { display: flex; gap: 10px; align-items: center; border-bottom: 1px solid var(--line); }
-.project-row { flex: 1; min-width: 0; display: flex; text-align: left; align-items: center; gap: 9px; padding: 12px; border: 0; color: inherit; background: transparent; overflow-wrap: anywhere; }
-.project-history-item .danger { color: #9b2336; }
-.project-history-item .danger:hover { background: #fff1f3; border-color: #bc6974; }
+.project-history-item { position: relative; overflow: hidden; border-bottom: 1px solid var(--line); }
+.project-row { position: relative; width: 100%; min-width: 0; display: flex; text-align: left; align-items: center; gap: 9px; padding: 12px; border: 0; color: inherit; background: white; overflow-wrap: anywhere; touch-action: pan-y; user-select: none; transition: transform .18s ease-out; }
+.project-row:focus-visible, .project-delete:focus-visible { outline-offset: -3px; }
+.project-delete { position: absolute; inset: 0 0 0 auto; width: 84px; border: 0; color: white; background: #b42339; font-weight: 700; }
+.project-delete:disabled { opacity: 1; }
+.project-delete:hover:not(:disabled) { background: #981b30; }
+@media (prefers-reduced-motion: reduce) { .project-row { transition: none; } }
 .project-row:hover { background: var(--wash); }
 .project-row svg:last-child { margin-left: auto; }
 .project-list .actions { margin-top: 12px; }

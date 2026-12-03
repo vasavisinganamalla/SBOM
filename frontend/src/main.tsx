@@ -205,8 +205,84 @@ function FindingDetail({ finding, example, close, save, busy, feedback }: {
   </aside>;
 }
 
+function ProjectHistoryRow({ item, open, busy, reveal, select, remove }: {
+  item: Project; open: boolean; busy: boolean; reveal: (open: boolean) => void;
+  select: () => void; remove: () => void;
+}) {
+  const width = 84;
+  const [offset, setOffset] = useState<number>();
+  const press = useRef<{id: number; x: number; y: number; swiping: boolean} | undefined>(undefined);
+  const suppressClick = useRef(false);
+  const projectButton = useRef<HTMLButtonElement>(null);
+  const deleteButton = useRef<HTMLButtonElement>(null);
+
+  return <div className="project-history-item">
+    <button ref={deleteButton} className="project-delete" disabled={busy || !open} tabIndex={open ? 0 : -1}
+      aria-hidden={!open} aria-label={`Delete project ${item.name}`} onClick={remove}
+      onKeyDown={event => {
+        if (event.key === 'Escape' || event.key === 'ArrowRight') {
+          event.preventDefault();
+          reveal(false);
+          projectButton.current?.focus();
+        }
+      }}>Delete</button>
+    <button ref={projectButton} className="project-row" disabled={busy}
+      aria-describedby="history-swipe-help"
+      style={{transform: `translateX(${offset ?? (open ? -width : 0)}px)`, transition: offset === undefined ? undefined : 'none'}}
+      onPointerDown={event => {
+        if (!event.isPrimary || event.button !== 0) return;
+        press.current = {id: event.pointerId, x: event.clientX, y: event.clientY, swiping: false};
+        suppressClick.current = false;
+      }}
+      onPointerMove={event => {
+        const start = press.current;
+        if (!start || start.id !== event.pointerId) return;
+        const dx = event.clientX - start.x;
+        const dy = event.clientY - start.y;
+        if (!start.swiping && Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) {
+          press.current = undefined;
+          return;
+        }
+        if (!start.swiping && Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy)) {
+          start.swiping = true;
+          suppressClick.current = true;
+          event.currentTarget.setPointerCapture(event.pointerId);
+        }
+        if (start.swiping) setOffset(Math.max(-width, Math.min(0, (open ? -width : 0) + dx)));
+      }}
+      onPointerUp={event => {
+        const start = press.current;
+        press.current = undefined;
+        setOffset(undefined);
+        if (start?.swiping) {
+          const dx = event.clientX - start.x;
+          if (dx < -34) reveal(true);
+          else if (dx > 34) reveal(false);
+        }
+      }}
+      onPointerCancel={() => { press.current = undefined; setOffset(undefined); }}
+      onClick={event => {
+        if (event.detail && suppressClick.current) return;
+        if (open) reveal(false);
+        else select();
+      }}
+      onKeyDown={event => {
+        if (event.key === 'ArrowLeft' || event.key === 'ArrowRight' || event.key === 'Escape') {
+          event.preventDefault();
+          reveal(event.key === 'ArrowLeft');
+          if (event.key === 'ArrowLeft') {
+            window.requestAnimationFrame(() => deleteButton.current?.focus());
+          }
+        }
+      }}>
+      <Icon name="folder" /><span>{item.name}</span><Icon name="arrow" />
+    </button>
+  </div>;
+}
+
 function App() {
   const [projects, setProjects] = useState<Project[]>([]);
+  const [revealedProject, setRevealedProject] = useState('');
   const [project, setProject] = useState('');
   const [file, setFile] = useState<File>();
   const [folder, setFolder] = useState<Awaited<ReturnType<typeof readProjectFolder>>>([]);
@@ -290,6 +366,7 @@ function App() {
     if (!window.confirm(`Delete "${item.name}" and its saved uploads, scans, findings, and reviews from Sentinel?`)) return;
     void run(async () => {
       await api<void>(`/projects/${item.id}`, { method: 'DELETE' });
+      setRevealedProject('');
       setProjects(current => current.filter(project => project.id !== item.id));
       if (project === item.id) {
         activateProject('');
@@ -353,6 +430,7 @@ function App() {
     setUploadOpen(true);
   }
   function navigate(next: View) {
+    setRevealedProject('');
     setQuery('');
     setSeverity('');
     setUrgentOnly(false);
@@ -477,12 +555,13 @@ function App() {
               {example && <p className="example-note">Fictional findings · Run an offline scan to see results for your SBOM.</p>}
             </div>
             {view === 'Projects' ? <section className="panel project-list">
-              {projects.length ? projects.map(item => <div className="project-history-item" key={item.id}>
-                <button className="project-row" disabled={busy}
-                  onClick={() => chooseProject(item.id, true)}><Icon name="folder" />{item.name}<Icon name="arrow" /></button>
-                <button className="secondary danger" disabled={busy} aria-label={`Delete project ${item.name}`}
-                  onClick={() => removeProject(item)}>Delete</button>
-              </div>) :
+              {projects.length ? <>
+                <p id="history-swipe-help" className="muted">Swipe a project left to reveal Delete. With a keyboard, focus the project and press Left Arrow.</p>
+                {projects.map(item => <ProjectHistoryRow key={item.id} item={item} open={revealedProject === item.id}
+                  busy={busy} reveal={open => setRevealedProject(open ? item.id : '')}
+                  select={() => { setRevealedProject(''); chooseProject(item.id, true); }}
+                  remove={() => removeProject(item)} />)}
+              </> :
                 <p className="muted">Your saved projects will appear here after your first upload.</p>}
               <div className="actions"><button className="primary" onClick={newScan}>New scan</button>
                 <button className="secondary" onClick={openExample}>Open example</button></div>
