@@ -203,6 +203,21 @@ function FindingDetail({ finding, scores, example, close, save, busy, feedback }
     <div className="badges"><Severity value={finding.severity} /><span className="badge">{finding.advisory_id}</span>
       <span className="badge">{component.dependency_depth == null ? 'Unknown dependency depth' : component.dependency_depth === 0 ? 'Application root' :
         component.dependency_depth === 1 ? 'Direct dependency' : 'Transitive dependency'}</span></div>
+    {!example && <section><h3>Human review</h3>
+      <form onSubmit={save}>
+        <fieldset className="review-priority" disabled={busy}>
+          <legend>Choose a review priority</legend>
+          {['Monitor', 'Normal', 'High', 'Immediate'].map((label, priority) =>
+            <label className="review-choice" key={label}>
+              <input type="radio" name="priority" value={priority} required />
+              <span>{priority} · {label}</span>
+            </label>
+          )}
+        </fieldset>
+        <label>Review note<textarea ref={review} name="note" rows={3} required maxLength={2000} /></label>
+        <button className="primary" disabled={busy}>Save review</button>
+        {feedback && <p role="status">{feedback}</p>}
+      </form></section>}
     <section>
       <h3>{finding.rank === 1 ? 'Why this ranks first' : 'Why this ranks here'}</h3>
       {finding.reason && <p>{finding.reason}</p>}
@@ -262,13 +277,7 @@ function FindingDetail({ finding, scores, example, close, save, busy, feedback }
       <h3>Package health</h3><dl>{Object.entries(finding.package_health).filter(([, value]) => value != null && typeof value !== 'object')
         .map(([key, value]) => <div key={key}><dt>{key.replaceAll('_', ' ')}</dt><dd>{String(value)}</dd></div>)}</dl>
     </section>}
-    {!example && <section><h3>Human review</h3>
-      <form onSubmit={save}><label>Priority<select name="priority"><option value="3">3 · Immediate</option><option value="2">2 · High</option>
-        <option value="1">1 · Normal</option><option value="0">0 · Monitor</option></select></label>
-        <label>Review note<textarea ref={review} name="note" rows={3} required maxLength={2000} /></label>
-        <button className="primary" disabled={busy}>Save review</button>
-        {feedback && <p role="status">{feedback}</p>}
-      </form></section>}
+
   </aside>;
 }
 
@@ -531,12 +540,25 @@ function App() {
   const riskSection = ['Overview', 'Dependency graph', 'Investigation queue'].includes(view);
   const reportBase = scan && `/api/v1/scans/${scan.scan_id}/reports`;
 
+  function openFinding(id: string) {
+    setSelected(id);
+    setDetailOpen(true);
+    setFeedback('');
+    window.requestAnimationFrame(() => {
+      const detail = document.getElementById('finding-details');
+      detail?.focus({ preventScroll: true });
+      if (window.matchMedia('(max-width: 1040px)').matches) detail?.scrollIntoView({ block: 'start' });
+    });
+  }
+
   function saveReview(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!finding || example) return;
     const fields = new FormData(event.currentTarget);
+    const priority = fields.get('priority');
+    if (priority === null) return;
     void run(async () => {
-      await api(`/findings/${finding.id}/feedback`, post({ priority: Number(fields.get('priority')), note: fields.get('note') }));
+      await api(`/findings/${finding.id}/feedback`, post({ priority: Number(priority), note: fields.get('note') }));
       setFeedback('Review saved.');
     });
   }
@@ -706,8 +728,10 @@ function App() {
               <div className="table framed"><table className="findings">
                 <thead><tr><th>Priority</th><th>Package</th><th>Evidence</th>{Object.entries(rankers).map(([id, label]) => <th key={id}>{label}</th>)}<th>Action</th></tr></thead>
                 <tbody>{visible.map(item => <tr key={item.id} className={item.id === finding?.id ? 'selected' : ''}>
-                  <td><strong>{item.rank}</strong></td>
-                  <td><strong>{item.component.name}</strong><small>{item.advisory_id}{item.component.version && ` · v${item.component.version}`}</small></td>
+                  <td><button type="button" className="finding-link rank-link" aria-label={`Open priority ${item.rank}`}
+                    aria-pressed={item.id === finding?.id} onClick={() => openFinding(item.id)}>{item.rank}</button></td>
+                  <td><button type="button" className="finding-link" aria-label={`Open finding ${item.rank} for ${item.component.name}`}
+                    aria-pressed={item.id === finding?.id} onClick={() => openFinding(item.id)}>{item.component.name}</button><small>{item.advisory_id}{item.component.version && ` · v${item.component.version}`}</small></td>
                   <td>{item.known_exploited ? 'Known exploitation' : `${labelCase(item.severity)} severity`}
                     <small>{item.finding_type === 'source' ? 'Static source finding' : reachability[item.reachability.status] ?? labelCase(item.reachability.status)}</small>
                     {(item.reason || item.evidence.find(record => record.summary)?.summary) && <small>{item.reason || item.evidence.find(record => record.summary)?.summary}</small>}
@@ -719,14 +743,7 @@ function App() {
                       ? item.priority_score.toFixed(2) : '—')}{score?.reason && <small>{score.reason}</small>}</td>;
                   })}
                   <td><button className={item.urgent ? 'primary' : 'secondary'} aria-pressed={item.id === finding?.id}
-                    onClick={() => {
-                      setSelected(item.id); setDetailOpen(true); setFeedback('');
-                      window.requestAnimationFrame(() => {
-                        const detail = document.getElementById('finding-details');
-                        detail?.focus({preventScroll: true});
-                        if (window.matchMedia('(max-width: 1040px)').matches) detail?.scrollIntoView({block: 'start'});
-                      });
-                    }}>{item.recommended_action}</button></td>
+                    onClick={() => openFinding(item.id)}>{item.recommended_action}</button></td>
                 </tr>)}
                   {!queue.length && <tr><td colSpan={8}>{active.investigation_queue.length ? <>
                     <p>No findings match the current filters.</p>

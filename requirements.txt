@@ -20,8 +20,17 @@
 # cd ..
 #
 # First-run datasets: python -m sbom_sentinel sync-data
-# Optional features: pip install ".[dev]" for pytest, ".[ml]" for XGBoost,
-# or ".[e2e]" for Playwright.
+# Install these optional extras from the repository root when needed:
+# python -m pip install -e ".[ml]"    # XGBoost model, explanations, and evaluation
+# python -m pip install -e ".[dev]"   # pytest and API testing
+# python -m pip install -e ".[e2e]"   # Playwright browser testing
+# python -m playwright install chromium   # Browser for the Playwright tests
+#
+# To generate a local demo model and evaluation after installing the ml extra:
+# python -m sbom_sentinel.demo_model
+# Open Settings > Model evaluation in the dashboard. The demo uses synthetic data.
+# If XGBoost reports an OpenMP loading error on macOS, install libomp using Homebrew.
+# The dashboard and rule-based rankings run with the core install above.
 # Optional standalone tools for the verified inventory comparison:
 # Syft: https://oss.anchore.com/docs/installation/
 # Trivy: https://trivy.dev/latest/getting-started/installation/
