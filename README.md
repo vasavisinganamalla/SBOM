@@ -8,11 +8,11 @@ SBOM Sentinel turns a software bill of materials (SBOM) into an investigation qu
 
 ## Quick start
 
-Follow these steps in order. Everything runs on your computer.
+Follow these steps to install SBOM Sentinel, start it from VS Code, and run your first scan. The setup applies to macOS, Windows, and Linux.
 
 ### Step 1 · Install the tools
 
-Install [Git](https://git-scm.com/downloads), [Python 3.12](https://www.python.org/downloads/), [Node.js 24](https://nodejs.org/), and [Visual Studio Code](https://code.visualstudio.com/). Open VS Code, then choose **Terminal → New Terminal**. Type one command at a time and press Enter.
+Install [Git](https://git-scm.com/downloads), [Python 3.12](https://www.python.org/downloads/), [Node.js 24](https://nodejs.org/), and [Visual Studio Code](https://code.visualstudio.com/). Node.js includes npm. Open VS Code, then choose **Terminal → New Terminal**. Paste one command at a time and press Enter. Wait for the prompt to return before pasting the next command.
 
 Check your installation:
 
@@ -23,7 +23,7 @@ node --version
 npm --version
 ```
 
-If `python` is unavailable, try `python3` on macOS or Linux, or `py -3` on Windows.
+If `python` is unavailable, try `python3 --version` on macOS or Linux, or `py -3 --version` on Windows. If Git or Node is missing, install it and fully reopen VS Code so the terminal sees it.
 
 ### Step 2 · Download the repository and open its folder
 
@@ -32,11 +32,22 @@ git clone https://github.com/vasavisinganamalla/SBOM.git
 cd SBOM
 ```
 
-In VS Code, choose **File → Open Folder**, select the downloaded **SBOM** folder, and open a fresh terminal there. Open **Extensions** and install **Python** and **Pylance** from **Recommended**. The list is saved in `.vscode/extensions.json`. If the `code` command is available in your terminal, the same setup is:
+In VS Code, choose **File → Open Folder** and select the downloaded **SBOM** folder. The Explorer should show `README.md`, `requirements.txt`, and the `frontend` folder. Open a new terminal in that workspace. If prompted about Workspace Trust, review the repository before enabling its tasks.
+
+Open **Extensions** in the left sidebar, search for `@recommended`, and install the Microsoft extensions listed below. VS Code provides TypeScript editor support out of the box. The same extension IDs and installation requirements are listed in [requirements.txt](requirements.txt).
+
+| Extension | What it does |
+| --- | --- |
+| Python (`ms-python.python`) | Lets you choose the project's Python environment. |
+| Pylance (`ms-python.vscode-pylance`) | Provides Python autocomplete and type hints. |
+| Python Debugger (`ms-python.debugpy`) | Enables the optional Run and Debug profiles. |
+
+If the `code` command is available in your terminal, you can install all three with:
 
 ```sh
 code --install-extension ms-python.python
 code --install-extension ms-python.vscode-pylance
+code --install-extension ms-python.debugpy
 ```
 
 ### Step 3 · Install the project
@@ -61,10 +72,13 @@ python -m pip install -r requirements.txt
 
 If PowerShell blocks activation, replace `python` with `.\.venv\Scripts\python.exe` for each Python command below.
 
+In VS Code, open the Command Palette with **Cmd+Shift+P** on macOS or **Ctrl+Shift+P** on Windows or Linux. Run **Python: Select Interpreter**, then choose the interpreter inside `.venv`. Open a new terminal if your current terminal still points to another environment.
+
 Install pnpm once, then install the dashboard's dependencies:
 
 ```sh
 npm install --global pnpm@11
+pnpm --version
 cd frontend
 pnpm install --frozen-lockfile
 cd ..
@@ -80,7 +94,23 @@ python -m sbom_sentinel sync-data
 
 Allow several hundred megabytes of downloads on the first run. The data stays in `data/cache/` for future offline scans. If a feed fails, rerun the command when connected. Successfully downloaded feeds remain available.
 
-### Step 5 · Start the app in three terminals
+You can also run **Tasks: Run Task → SBOM: Refresh advisory data** in VS Code.
+
+### Step 5 · Start the complete app from VS Code
+
+1. Open the Command Palette with **Cmd+Shift+P** on macOS or **Ctrl+Shift+P** on Windows or Linux.
+2. Type **Tasks: Run Task** and press Enter.
+3. Choose **SBOM: Start all services**. VS Code starts three integrated terminals for the API, scan worker, and dashboard. Leave them running.
+4. Open the [local dashboard](http://127.0.0.1:5173). You can check the [API health endpoint](http://127.0.0.1:8000/api/v1/health) for `{"status":"ok"}`.
+
+If a task reports that a port is already in use, stop the older local server using that port, then start the task again. If VS Code cannot find `pnpm`, fully reopen it after installing pnpm and check `pnpm --version` in a new integrated terminal. If a scan stays queued, check the **SBOM: Scan worker** terminal and use **Tasks: Run Task → SBOM: Scan worker** if the worker stopped.
+
+If Python reports `No module named sbom_sentinel`, select the `.venv` interpreter and repeat Step 3. On macOS, if Vite reports a Rollup code-signature or Team ID error, run `node -p "process.execPath"` in VS Code and check that it points to your standalone Node.js install. Reopen VS Code after correcting your terminal's PATH.
+
+<details>
+<summary>Start the services manually in three VS Code terminals</summary>
+
+Activate `.venv` in the API and worker terminals using Step 3. Start each terminal in the SBOM repository root.
 
 Keep all three terminals open. In each new terminal, start in the **SBOM** folder. Activate your virtual environment again in the first two terminals using the activation command from Step 3.
 
@@ -103,7 +133,9 @@ cd frontend
 pnpm dev
 ```
 
-Open the [local dashboard](http://127.0.0.1:5173). The [API health endpoint](http://127.0.0.1:8000/api/v1/health) should display `{"status":"ok"}`.
+</details>
+
+To debug with breakpoints, stop the regular API or worker task first. Open **Run and Debug**, choose **SBOM: Debug API** or **SBOM: Debug scan worker**, and press **F5**. The other services can stay running.
 
 ### Step 6 · Choose a project file and scan
 
@@ -111,7 +143,7 @@ Open the [local dashboard](http://127.0.0.1:5173). The [API health endpoint](htt
 2. Click **New scan**. Use the single **Project upload** area beside it. Drop a folder, ZIP, or file there, or click to choose a ZIP or file. If folder drop is unavailable in your browser, ZIP the folder first. Click **Scan project**.
 3. In **Investigation queue**, select a finding. Read **Why this ranks here**, open **Score breakdown**, and check **File locations in your project**.
 4. Open **Reports** to download JSON, CSV, HTML, or OpenVEX. Save a **Human review** first if you need reviewed labels.
-5. Press **Ctrl+C** in each terminal when you are finished. Next time, start again at Step 5. Refresh the data from Step 4 when you want newer advisories.
+5. To stop, run **Tasks: Terminate Task** from the Command Palette and choose **All Tasks**, or press **Ctrl+C** in each service terminal. Next time, start again at Step 5. Refresh the data from Step 4 when you want newer advisories.
 
 | Upload | What Sentinel reads | Location shown |
 | --- | --- | --- |
@@ -236,7 +268,7 @@ python -m sbom_sentinel split-labels --labels reviewed.jsonl --output-dir artifa
 The split manifest records dates, excluded rows, group counts, and hashes for both datasets. Use the generated files in the training commands below.
 
 ```sh
-python -m pip install -e ".[ml]"
+python -m pip install ".[ml]"
 python -m sbom_sentinel train --labels artifacts/split/training.jsonl
 python -c "from pathlib import Path; Path('artifacts/metrics').mkdir(parents=True, exist_ok=True)"
 python -m sbom_sentinel evaluate --labels artifacts/split/evaluation.jsonl > artifacts/metrics/evaluation.json
@@ -247,7 +279,7 @@ The report includes NDCG, precision and recall at 5 and 10, MAP, MRR, Kendall's 
 
 ## Git workflow
 
-`main` is the integration branch. Use one numbered branch per change with the format `feat/NN-short-work-name`. Use the same number in the pull request title, such as **#17 Document API responses**. Pick the next available number.
+`main` is the integration branch. Use one numbered branch per change with the format `feat/NN-short-work-name`. Use the same number in the pull request title, such as **#22 Document API responses**. Pick the next available number.
 
 | Feature | Branch | Work |
 | --- | --- | --- |
@@ -269,19 +301,22 @@ The report includes NDCG, precision and recall at 5 and 10, MAP, MRR, Kendall's 
 | #16 | `feat/16-project-upload` | One-file project scanning, dependency locations, and beginner VS Code setup |
 | #17 | `feat/17-pnpm-uploads` | pnpm lockfile uploads and clearer errors about missing resolved versions |
 | #18 | `feat/18-folder-scanning` | Folder and source scanning with an upload menu beside New scan |
+| #19 | `feat/19-queue-status` | Scan coverage and filter reset in the investigation queue |
+| #20 | `feat/20-unified-upload` | One upload control for folders, ZIPs, and files |
+| #21 | `feat/21-vscode-local-setup` | VS Code startup tasks, debugging, and beginner setup |
 
 If you have write access, branch from an up-to-date `main` and push the feature branch:
 
 ```sh
 git switch main
 git pull --ff-only origin main
-git switch -c feat/17-api-docs
+git switch -c feat/22-api-docs
 
 git status
 git diff
 git add README.md
-git commit -m "#17 Document API responses"
-git push -u origin feat/17-api-docs
+git commit -m "#22 Document API responses"
+git push -u origin feat/22-api-docs
 ```
 
 Change the branch name and staged files to match your work. Open a pull request against `main`, describe the change and checks, and merge after review. Then update your local copy with `git switch main` followed by `git pull --ff-only origin main`.
@@ -291,10 +326,10 @@ If you lack write access, fork [the repository](https://github.com/vasavisingana
 ```sh
 git remote add upstream https://github.com/vasavisinganamalla/SBOM.git
 git fetch upstream
-git switch -c feat/17-api-docs upstream/main
+git switch -c feat/22-api-docs upstream/main
 git add README.md
-git commit -m "#17 Document API responses"
-git push -u origin feat/17-api-docs
+git commit -m "#22 Document API responses"
+git push -u origin feat/22-api-docs
 ```
 
 Make your edits before staging. Open the pull request from your fork's feature branch to `vasavisinganamalla/SBOM:main`.
@@ -302,7 +337,7 @@ Make your edits before staging. Open the pull request from your fork's feature b
 ### Checks before a pull request
 
 ```sh
-python -m pip install -e ".[dev]"
+python -m pip install ".[dev]"
 python -m pytest
 cd frontend
 pnpm install --frozen-lockfile
