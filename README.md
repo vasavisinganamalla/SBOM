@@ -142,10 +142,10 @@ To debug with breakpoints, stop the regular API or worker task first. Open **Run
 1. To try it immediately, use [the included sample](data/samples/cyclonedx-python-sample.json). For your own project, ZIP its folder with its dependency files and leave out `node_modules`, `.venv`, build output and secrets. For a single project, you can upload its dependency file directly.
 2. Click **New scan**. Use the single **Project upload** area beside it. Drop a folder, ZIP, or file there, or click to choose a ZIP or file. If folder drop is unavailable in your browser, ZIP the folder first. Click **Scan project**.
 3. In **Investigation queue**, select a finding. Read **Why this ranks here**, open **Score breakdown**, and check **File locations in your project**.
-4. Open **Reports** to download JSON, CSV, HTML, or OpenVEX. Save a **Human review** first if you need reviewed labels.
+4. In **Human review**, choose **Monitor**, **Normal**, **High**, or **Immediate**, enter a note, and click **Save review**. Open **Reports** to download the scan or export your reviewed labels.
 5. To stop, run **Tasks: Terminate Task** from the Command Palette and choose **All Tasks**, or press **Ctrl+C** in each service terminal. Next time, start again at Step 5. Refresh the data from Step 4 when you want newer advisories.
 
-To remove an old upload, open **Projects**, swipe or drag its row left to reveal **Delete**, then click it and confirm. With a keyboard, focus the project and press **Left Arrow** to reveal Delete or **Escape** to close it. Deletion permanently removes that project’s saved uploads, scans, findings, and reviews from Sentinel. Your original files remain on your computer.
+To remove an old upload, open **Projects**, click **Actions** or swipe or drag its row left, then choose **Delete** and confirm. With a keyboard, focus the project and press **Left Arrow** to reveal Delete or **Escape** to close it. Deletion permanently removes that project’s saved uploads, scans, findings, and reviews from Sentinel. Your original files remain on your computer.
 
 | Upload | What Sentinel reads | Location shown |
 | --- | --- | --- |
@@ -158,6 +158,12 @@ To remove an old upload, open **Projects**, swipe or drag its row left to reveal
 Folders and ZIPs also get a static source scan for Python and JavaScript. It identifies a limited set of patterns, including dynamic evaluation, Python pickle deserialization, and shell-enabled subprocess calls. Each result includes its rule, explanation, and file, line, and column. These are candidates for review. The scanner reads supported files without executing the project and skips installed dependencies and build outputs. Check **Overview** for advisory coverage, source-file counts, and parse errors. Dependency advisory matching still needs resolved package versions.
 
 Project ZIPs can be up to **100 MiB**. The ZIP can contain up to 20 MiB of supported source and 5 MiB of dependency manifests. Direct folder uploads have a 20 MiB total limit. If your upload is bigger, leave out media, build output, installed packages, and the `.git` directory, then ZIP the project again.
+
+### Compare the four scores
+
+1. Open **Projects** and select a completed scan. **Vulnerabilities** and **Investigation queue** both show Weighted baseline, CVSS, Maintenance rank sum, and XGBoost for each finding.
+2. Open a finding to see the reason, evidence, file locations, reported fixes, and each method’s score breakdown. CVSS uses its 0–10 scale, the weighted baseline and maintenance method use 0–100, and XGBoost displays its raw ranking score.
+3. A method shows an explanation when its inputs are missing. Source-only findings use their local rule priority. Maintenance rank sum requires repository data, and CVSS requires a recorded rating. In **Dependencies**, use the graph search to find packages outside the initial 80-node view.
 
 ## Verified SBOM comparison
 
@@ -268,8 +274,8 @@ Set these environment variables **before** starting the API. Paths are relative 
 | `SENTINEL_DATA` | `data/cache` | Advisory snapshots and optional NVD index. For CLI commands, use `--data-dir` to select a different directory. |
 | `SENTINEL_HEALTH` | Unset | Optional package-health JSON |
 | `SENTINEL_SOURCE_MAP` | Unset | Optional operator-controlled JSON mapping project IDs to absolute local source directories. Set it on the worker for dashboard scans. |
-| `SENTINEL_MODEL` | `artifacts/models/ranker.json` | Model used by the dashboard's XGBoost ranker. The CLI accepts `--model`. |
-| `SENTINEL_EVALUATION` | `artifacts/metrics/evaluation.json` | Report shown in **Model evaluation** |
+| `SENTINEL_MODEL` | `artifacts/models/ranker.json` | Reviewed model used by the dashboard. The CLI accepts `--model`. With no configured or default reviewed model, the dashboard can use `artifacts/models/demo-ranker.json` if generated. |
+| `SENTINEL_EVALUATION` | `artifacts/metrics/evaluation.json` | Reviewed report shown in **Model evaluation**. The generated demo report is `artifacts/metrics/demo-evaluation.json`. |
 
 The dashboard targets the API on port 8000. Keep the API and worker pointed at the same SQLite database. The app is intended for a trusted local user on loopback.
 
@@ -286,6 +292,19 @@ The dashboard targets the API on port 8000. Keep the API and worker pointed at t
 
 ## Feature engineering and model research
 
+### Try the local XGBoost demo
+
+For a local XGBoost workflow demonstration, open the VS Code terminal in the repository root with your Python environment activated and run:
+
+```bash
+python -m pip install -e ".[ml]"
+python -m sbom_sentinel.demo_model
+```
+
+Refresh the dashboard to see the demo scores and open **Settings → Model evaluation** to see the metrics. The demonstration trains on fictional labels and checks the workflow. Use the independently reviewed training and evaluation steps later in this section to measure ranking quality. A configured or locally trained reviewed model takes precedence over the demo model.
+
+### Train and evaluate on reviewed findings
+
 The [feature schema](docs/feature_engineering.md) documents the 55 fields, their scales, and how missing values are represented. The [scoring methodology](docs/scoring_methodology.md) explains the weighted baseline. `extract-features` works without the optional ML dependencies and exports observations for later review.
 
 To train a model, install the ML extra and obtain two reviewed JSONL datasets. The dashboard's **Export reviewed labels** action exports the latest priority and saved scan features for each reviewed finding. Training and evaluation each use reviewed priorities from 0 to 3. Evaluation requires different projects and scan dates later than the training set.
@@ -299,7 +318,7 @@ python -m sbom_sentinel split-labels --labels reviewed.jsonl --output-dir artifa
 The split manifest records dates, excluded rows, group counts, and hashes for both datasets. Use the generated files in the training commands below.
 
 ```sh
-python -m pip install ".[ml]"
+python -m pip install -e ".[ml]"
 python -m sbom_sentinel train --labels artifacts/split/training.jsonl
 python -c "from pathlib import Path; Path('artifacts/metrics').mkdir(parents=True, exist_ok=True)"
 python -m sbom_sentinel evaluate --labels artifacts/split/evaluation.jsonl > artifacts/metrics/evaluation.json
@@ -309,6 +328,10 @@ python -m sbom_sentinel analyze --offline --sbom my-sbom.json --ranker ml
 The report includes NDCG, precision and recall at 5 and 10, MAP, MRR, Kendall's tau-b, and time per scan. The repository ships without reviewed datasets or model weights. On macOS, an XGBoost OpenMP loading error can be resolved by installing `libomp` with Homebrew.
 
 Training saves the SHA-256 fingerprint and row and group counts for its input. Evaluation records the fingerprints of both datasets, so you can identify the exact inputs behind the results. Run `python -m pytest tests/test_ml_workflow.py` after installing `.[dev,ml]` to check training, prediction, and the guard against evaluating on training projects. That test uses synthetic data to verify the workflow. Measure ranking quality with independently reviewed findings from multiple projects and dates.
+
+## Detailed project report
+
+Read the [editable Word report](docs/SBOM%20Sentinel%20Project%20Report.docx) or [PDF report](docs/SBOM%20Sentinel%20Project%20Report.pdf) for the architecture, tracked folder structure, branch history, and five-paper comparison. The report explains the distinction between the advisory benchmark and the synthetic ranking evaluation.
 
 ## Git workflow
 
@@ -338,6 +361,11 @@ Training saves the SHA-256 fingerprint and row and group counts for its input. E
 | #20 | `feat/20-unified-upload` | One upload control for folders, ZIPs, and files |
 | #21 | `feat/21-vscode-local-setup` | VS Code startup tasks, debugging, and beginner setup |
 | #22 | `feat/22-verified-sbom` | Coverage status, Syft and Trivy comparison, detection benchmark, and ML data provenance |
+| #23 | `feat/23-large-project-zip` | ZIP uploads up to 100 MiB |
+| #24 | `feat/24-delete-project` | Delete a saved project and its local scan history |
+| #25 | `feat/25-swipe-delete` | Reveal Delete by swiping or using the keyboard |
+| #26 | `feat/26-scan-dashboard` | Visible project Actions, four ranking methods, graph search, and demo model evaluation |
+| #27 | `feat/27-priority-and-guide` | Clickable finding priorities, visible review choices, and illustrated setup guide |
 
 If you have write access, branch from an up-to-date `main` and push the feature branch:
 
@@ -388,23 +416,7 @@ Stage only files needed for the change. Keep generated reports, scratch datasets
 | Scan stays queued | Start `python -m sbom_sentinel worker` with the same database as the API. |
 | The scan finds zero advisories | Check the listed snapshots, coverage count, and versioned PURLs in the SBOM. Sync the relevant ecosystem and retry. |
 | The upload is rejected | Use CycloneDX or SPDX 2.x JSON under the 20 MiB upload limit. |
-| The dashboard's XGBoost ranker or evaluation fails | Install the ML extra and create the model or evaluation file listed in local configuration. |
+| The dashboard's XGBoost ranker or evaluation fails | Install the ML extra and run `python -m sbom_sentinel.demo_model` from the repository root. For reviewed results, train and evaluate with reviewed labels. |
 | A sync only partly succeeds | Read the failed feed names in the terminal, then rerun `sync-data` when the connection is available. |
 
 See the [architecture and roadmap](docs/architecture.md) for module boundaries and remaining work. The project is available under the [MIT License](LICENSE).
-
-### Compare the four scores
-
-1. Open **Projects** and select a completed scan. **Vulnerabilities** and **Investigation queue** both show Weighted baseline, CVSS, Maintenance rank sum, and XGBoost for each finding.
-2. Open a finding to see the reason, evidence, file locations, reported fixes, and each method’s score breakdown. CVSS uses its 0–10 scale, the weighted baseline and maintenance method use 0–100, and XGBoost displays its raw ranking score.
-3. A method shows an explanation when its inputs are missing. Source-only findings use their local rule priority. Maintenance rank sum requires repository data, and CVSS requires a recorded rating. In **Dependencies**, use the graph search to find packages outside the initial 80-node view.
-4. To remove a saved project, open **Projects**, click **Actions** or swipe the row left, then choose **Delete** and confirm.
-
-For a local XGBoost workflow demonstration, open the VS Code terminal in the repository root with your Python environment activated and run:
-
-```bash
-python -m pip install -e ".[ml]"
-python -m sbom_sentinel.demo_model
-```
-
-Refresh the dashboard to see the demo scores and open **Settings → Model evaluation** to see the metrics. The demonstration trains on fictional labels and checks the workflow. Use the independently reviewed training and evaluation steps above to measure ranking quality. A configured or locally trained reviewed model takes precedence over the demo model.

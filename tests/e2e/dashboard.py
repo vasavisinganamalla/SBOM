@@ -33,6 +33,11 @@ def main():
         search.fill("urllib3")
         expect(page.get_by_role("link", name="NVD", exact=True)).to_be_visible()
         expect(page.get_by_text("checkout-api/requirements.txt:2", exact=True)).to_be_visible()
+        page.get_by_role("button", name="Open priority 1", exact=True).click()
+        for choice in ("0 · Monitor", "1 · Normal", "3 · Immediate", "2 · High"):
+            option = page.get_by_role("radio", name=choice, exact=True)
+            option.check()
+            expect(option).to_be_checked()
         page.get_by_label("Review note").fill("Reviewed in the browser workflow test")
         page.get_by_role("button", name="Save review").click()
         expect(page.get_by_text("Review saved.")).to_be_visible()
@@ -40,7 +45,7 @@ def main():
         with page.expect_download() as download:
             page.get_by_role("link", name="Export reviewed labels").click()
         reviewed, = Path(download.value.path()).read_text().splitlines()
-        assert json.loads(reviewed)["priority_label"] == 3
+        assert json.loads(reviewed)["priority_label"] == 2
         with page.expect_download() as download:
             page.get_by_role("link", name="Export OpenVEX").click()
         vex = json.loads(Path(download.value.path()).read_text())
