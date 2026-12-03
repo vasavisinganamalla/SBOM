@@ -37,7 +37,7 @@ async function api<T>(path: string, init?: RequestInit): Promise<T> {
     const body = await response.json().catch(() => ({}));
     throw new Error(typeof body.detail === 'string' ? body.detail : `Request failed (${response.status})`);
   }
-  return response.json();
+  return response.status === 204 ? undefined as T : response.json();
 }
 const post = (body: unknown): RequestInit => ({
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
@@ -284,6 +284,18 @@ function App() {
     setProject(id);
     setExample(false);
     if (id) window.localStorage.setItem('sentinel.project', id);
+    else window.localStorage.removeItem('sentinel.project');
+  }
+  function removeProject(item: Project) {
+    if (!window.confirm(`Delete "${item.name}" and its saved uploads, scans, findings, and reviews from Sentinel?`)) return;
+    void run(async () => {
+      await api<void>(`/projects/${item.id}`, { method: 'DELETE' });
+      setProjects(current => current.filter(project => project.id !== item.id));
+      if (project === item.id) {
+        activateProject('');
+        show();
+      }
+    });
   }
   function chooseProject(id: string, goToQueue = false) {
     activateProject(id);
@@ -465,8 +477,12 @@ function App() {
               {example && <p className="example-note">Fictional findings · Run an offline scan to see results for your SBOM.</p>}
             </div>
             {view === 'Projects' ? <section className="panel project-list">
-              {projects.length ? projects.map(item => <button className="project-row" key={item.id} disabled={busy}
-                onClick={() => chooseProject(item.id, true)}><Icon name="folder" />{item.name}<Icon name="arrow" /></button>) :
+              {projects.length ? projects.map(item => <div className="project-history-item" key={item.id}>
+                <button className="project-row" disabled={busy}
+                  onClick={() => chooseProject(item.id, true)}><Icon name="folder" />{item.name}<Icon name="arrow" /></button>
+                <button className="secondary danger" disabled={busy} aria-label={`Delete project ${item.name}`}
+                  onClick={() => removeProject(item)}>Delete</button>
+              </div>) :
                 <p className="muted">Your saved projects will appear here after your first upload.</p>}
               <div className="actions"><button className="primary" onClick={newScan}>New scan</button>
                 <button className="secondary" onClick={openExample}>Open example</button></div>

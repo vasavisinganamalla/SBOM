@@ -122,7 +122,10 @@ small { display: block; font-size: 11px; }
 .detail form button { justify-self: start; }
 .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(115px, 1fr)); gap: 10px; margin-bottom: 15px; }
 .stats strong { display: block; font-size: 1.8rem; }
-.project-row { width: 100%; display: flex; text-align: left; align-items: center; gap: 9px; padding: 12px; border: 0; border-bottom: 1px solid var(--line); color: inherit; background: transparent; }
+.project-history-item { display: flex; gap: 10px; align-items: center; border-bottom: 1px solid var(--line); }
+.project-row { flex: 1; min-width: 0; display: flex; text-align: left; align-items: center; gap: 9px; padding: 12px; border: 0; color: inherit; background: transparent; overflow-wrap: anywhere; }
+.project-history-item .danger { color: #9b2336; }
+.project-history-item .danger:hover { background: #fff1f3; border-color: #bc6974; }
 .project-row:hover { background: var(--wash); }
 .project-row svg:last-child { margin-left: auto; }
 .project-list .actions { margin-top: 12px; }
