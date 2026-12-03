@@ -16,7 +16,7 @@ from ..database.connection import db
 from ..services.scans import analyze_upload, save_scan
 from ..workers.job_queue import enqueue, job_status, store_job
 from ..ingestion import MAX_UPLOAD, ingest
-from ..project_upload import project_document
+from ..project_upload import MAX_PROJECT_ARCHIVE, project_document
 from ..reports import investigation_csv, investigation_html, investigation_vex
 from .middleware import RequestBodyLimit
 
@@ -96,8 +96,16 @@ def upload_project(file: UploadFile | None = File(default=None),
     if bool(file) == bool(files):
         raise HTTPException(422, "Choose one project file or one project folder")
     filename = file.filename or "project" if file else "project-folder.zip"
-    if file:
+    if file and filename.lower().endswith(".zip"):
+        file.file.seek(0, 2)
+        if file.file.tell() > MAX_PROJECT_ARCHIVE:
+            raise HTTPException(413, "Project ZIP exceeds 100 MiB")
+        file.file.seek(0)
+        raw = file.file
+    elif file:
         raw = file.file.read(MAX_UPLOAD + 1)
+        if len(raw) > MAX_UPLOAD:
+            raise HTTPException(413, "Individual project files are limited to 20 MiB. Use a ZIP for a larger project")
     else:
         in_memory = BytesIO()
         size = 0
@@ -112,8 +120,6 @@ def upload_project(file: UploadFile | None = File(default=None),
         first = files[0].filename or ""
         if "/" in first:
             filename = first.split("/", 1)[0] + ".zip"
-    if len(raw) > MAX_UPLOAD:
-        raise HTTPException(413, "Project upload exceeds 20 MiB")
     try:
         name, document = project_document(raw, filename)
         ingest(document)

@@ -19,6 +19,7 @@ MAX_MANIFEST = 5 * 1024 * 1024
 MAX_MANIFESTS = 32
 MAX_SOURCE_BYTES = 20 * 1024 * 1024
 MAX_SOURCE_FILES = 1000
+MAX_PROJECT_ARCHIVE = 100 * 1024 * 1024
 SKIP_DIRS = {"node_modules", ".git", ".venv", "venv", "__MACOSX", "dist", "build", "__pycache__"}
 REQUIREMENTS = re.compile(r"requirements(?:-[A-Za-z0-9_.-]+)?\.txt", re.IGNORECASE)
 
@@ -34,16 +35,19 @@ def manifest_kind(name):
 
 
 def read_manifests(raw, filename):
-    if not is_zipfile(BytesIO(raw)):
+    stream = BytesIO(raw) if isinstance(raw, bytes) else raw
+    if not is_zipfile(stream):
         kind = input_kind(PurePosixPath(filename))
         if not kind:
             raise ValueError("Upload a project ZIP, Python or JavaScript source file, dependency manifest, or JSON SBOM")
-        if len(raw) > MAX_MANIFEST:
+        stream.seek(0)
+        data = stream.read(MAX_MANIFEST + 1)
+        if len(data) > MAX_MANIFEST:
             raise ValueError("Dependency manifest exceeds 5 MiB")
-        return [(filename, kind, raw)]
+        return [(filename, kind, data)]
     manifests = []
     sources = []
-    with ZipFile(BytesIO(raw)) as archive:
+    with ZipFile(stream) as archive:
         entries = archive.infolist()
         if len(entries) > 10000:
             raise ValueError("The ZIP has too many entries. Leave out installed dependencies and build output")
