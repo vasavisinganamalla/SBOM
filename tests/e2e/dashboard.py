@@ -22,6 +22,9 @@ def main():
         expect(page.get_by_text("Selected: checkout-api.zip", exact=True)).to_be_visible()
         page.get_by_role("button", name="Scan project").click()
         expect(page.get_by_role("heading", name="urllib3")).to_be_visible(timeout=30_000)
+        for method in ("Weighted baseline", "CVSS", "Maintenance rank sum", "XGBoost"):
+            expect(page.get_by_role("columnheader", name=method, exact=True)).to_be_visible()
+        expect(page.get_by_role("cell", name="9.80", exact=True)).to_be_visible()
         search = page.get_by_role("searchbox", name="Search dependencies or advisories")
         search.fill("no-matching-dependency")
         expect(page.get_by_text("No findings match the current filters.")).to_be_visible()
@@ -44,6 +47,12 @@ def main():
         assert vex["statements"][0]["status"] == "under_investigation"
         page.get_by_role("button", name="Dependencies", exact=True).click()
         expect(page.get_by_role("img", name="Dependency graph", exact=False)).to_be_visible()
+        expect(page.locator(".graph canvas").first).to_be_visible()
+        graph_search = page.get_by_label("Find a package in the graph")
+        graph_search.fill("impossible-package-name")
+        expect(page.get_by_text("No matching packages.")).to_be_visible()
+        graph_search.fill("urllib3")
+        expect(page.locator(".graph canvas").first).to_be_visible()
         page.get_by_role("button", name="New scan", exact=True).click()
         page.locator(".upload-drop").evaluate("""zone => {
           const leaf = {isFile: true, fullPath: '/parking/app.py',
@@ -79,6 +88,10 @@ def main():
         page.once("dialog", lambda dialog: dialog.accept())
         delete.click()
         expect(delete).to_have_count(0)
+        actions = page.get_by_role("button", name="Actions for checkout-api")
+        actions.click()
+        expect(page.get_by_role("button", name="Delete project checkout-api")).to_be_visible()
+        actions.click()
         page.get_by_role("button", name="checkout-api", exact=True).press("ArrowLeft")
         other = page.get_by_role("button", name="Delete project checkout-api")
         expect(other).to_be_focused()

@@ -18,10 +18,10 @@ def matrix(rows, features=FEATURES):
                       dtype=np.float32).reshape(-1, len(features))
 
 
-def train(labels, model):
+def train(labels, model, *, label_source="human_review"):
     from xgboost import XGBRanker
 
-    data = groups(labels)
+    data = groups(labels, label_source)
     if not any(len({row["priority_label"] for row in group}) > 1 for group in data.values()):
         raise ValueError("At least one scan needs two different relevance labels")
     rows = [row for group in data.values() for row in group]
@@ -33,7 +33,7 @@ def train(labels, model):
     booster.feature_names = list(FEATURES)
     with labels.open("rb") as stream:
         digest = file_digest(stream, "sha256").hexdigest()
-    booster.set_attr(training_projects=json.dumps(sorted({key[0] for key in data})),
+    booster.set_attr(label_source=label_source, training_projects=json.dumps(sorted({key[0] for key in data})),
                      last_training_date=max(key[2] for key in data),
                      training_sha256=digest, training_groups=str(len(data)), training_rows=str(len(rows)))
     model.parent.mkdir(parents=True, exist_ok=True)
@@ -64,15 +64,17 @@ def predict(rows, model):
     return [(dict(zip(features, map(float, row[:-1]))), float(row[-1])) for row in values]
 
 
-def evaluate(labels, model):
+def evaluate(labels, model, *, label_source="human_review"):
     from math import log2
     from statistics import mean
     from time import perf_counter
 
     from scipy.stats import kendalltau
 
-    data = groups(labels)
+    data = groups(labels, label_source)
     booster = load(model)
+    if (booster.attr("label_source") or "human_review") != label_source:
+        raise ValueError("Model and evaluation label sources must match")
     training = set(json.loads(booster.attr("training_projects")))
     last_date = date.fromisoformat(booster.attr("last_training_date"))
     if any(key[0] in training or date.fromisoformat(key[2]) <= last_date for key in data):
@@ -108,5 +110,5 @@ def evaluate(labels, model):
         results[method]["milliseconds_per_scan"] = 1000 * (perf_counter() - started) / len(data)
     with labels.open("rb") as stream:
         digest = file_digest(stream, "sha256").hexdigest()
-    return {"scan_groups": len(data), "metrics": results, "ranking_versions": RANKING_VERSIONS,
+    return {"label_source": label_source, "scan_groups": len(data), "metrics": results, "ranking_versions": RANKING_VERSIONS,
             "training_data_sha256": booster.attr("training_sha256"), "evaluation_data_sha256": digest}

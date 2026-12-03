@@ -13,7 +13,7 @@ def iso_day(value):
     return parsed
 
 
-def groups(path):
+def groups(path, label_source="human_review"):
     result = defaultdict(list)
     seen = set()
     with Path(path).open(encoding="utf-8") as stream:
@@ -25,8 +25,8 @@ def groups(path):
                 if not isinstance(row, dict):
                     raise ValueError("Expected a reviewed finding object")
                 label = row.get("priority_label")
-                if row.get("label_source") != "human_review" or type(label) is not int or not 0 <= label <= 3:
-                    raise ValueError("Each row requires a human_review label from 0 through 3")
+                if row.get("label_source") != label_source or type(label) is not int or not 0 <= label <= 3:
+                    raise ValueError(f"Each row requires a {label_source} label from 0 through 3")
                 project, scan, finding = (row[field] for field in ("project_id", "scan_id", "finding_id"))
                 if any(not isinstance(value, str) or not value.strip() for value in (project, scan, finding)):
                     raise ValueError("Project, scan, and finding IDs must be nonempty strings")

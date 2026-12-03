@@ -175,3 +175,9 @@ small { display: block; font-size: 11px; }
 .queue-empty button { margin-top: 10px; }
 .upload-drop { border: 1px dashed #789ca5; border-radius: 7px; padding: 12px; background: #f5fbfb; cursor: pointer; }
 .upload-drop:focus-within { outline: 2px solid #078d93; outline-offset: 2px; }
+
+.project-history-line { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+.project-actions { align-self: stretch; padding-inline: 12px; border-bottom: 1px solid var(--line); }
+.method-breakdown { margin-top: 12px; }
+.method-breakdown dl { overflow-wrap: anywhere; }
+.findings { min-width: 900px; }

@@ -392,3 +392,19 @@ Stage only files needed for the change. Keep generated reports, scratch datasets
 | A sync only partly succeeds | Read the failed feed names in the terminal, then rerun `sync-data` when the connection is available. |
 
 See the [architecture and roadmap](docs/architecture.md) for module boundaries and remaining work. The project is available under the [MIT License](LICENSE).
+
+### Compare the four scores
+
+1. Open **Projects** and select a completed scan. **Vulnerabilities** and **Investigation queue** both show Weighted baseline, CVSS, Maintenance rank sum, and XGBoost for each finding.
+2. Open a finding to see the reason, evidence, file locations, reported fixes, and each method’s score breakdown. CVSS uses its 0–10 scale, the weighted baseline and maintenance method use 0–100, and XGBoost displays its raw ranking score.
+3. A method shows an explanation when its inputs are missing. Source-only findings use their local rule priority. Maintenance rank sum requires repository data, and CVSS requires a recorded rating. In **Dependencies**, use the graph search to find packages outside the initial 80-node view.
+4. To remove a saved project, open **Projects**, click **Actions** or swipe the row left, then choose **Delete** and confirm.
+
+For a local XGBoost workflow demonstration, open the VS Code terminal in the repository root with your Python environment activated and run:
+
+```bash
+python -m pip install -e ".[ml]"
+python -m sbom_sentinel.demo_model
+```
+
+Refresh the dashboard to see the demo scores and open **Settings → Model evaluation** to see the metrics. The demonstration trains on fictional labels and checks the workflow. Use the independently reviewed training and evaluation steps above to measure ranking quality. A configured or locally trained reviewed model takes precedence over the demo model.

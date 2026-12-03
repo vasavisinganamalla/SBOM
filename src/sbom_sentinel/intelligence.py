@@ -148,6 +148,7 @@ def match(directory, inventory):
                                   "cvss_provider": "OSV" if score is not None else None,
                                   "evidence": [{**coverage[file.name], "provider": "OSV", "id": advisory["id"],
                                                 "updated_at": advisory.get("modified"),
+                                                "summary": str(advisory.get("summary") or "")[:1000],
                                                 "cvss": score, "cvss_vector": vector,
                                                 "url": "https://osv.dev/vulnerability/" + advisory["id"]}]}
                         for previous in shared:
