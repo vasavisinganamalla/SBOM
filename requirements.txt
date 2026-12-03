@@ -1,2 +1,24 @@
-# From the repository root: python -m pip install -r requirements.txt
--e .
+# SBOM Sentinel local setup in VS Code
+# Install separately: Git, Visual Studio Code, Python 3.12 (3.11+ supported),
+# and Node.js 24 with npm. From a terminal, install pnpm: npm install --global pnpm@11
+#
+# VS Code extensions (Extensions > Recommended, or use these terminal commands):
+# code --install-extension ms-python.python
+# code --install-extension ms-python.vscode-pylance
+# code --install-extension ms-python.debugpy
+# Python selects the interpreter, Pylance provides editor hints, and Python Debugger
+# enables the optional Run and Debug configurations. VS Code includes TypeScript support.
+#
+# Create and activate .venv as shown in README.md. Then in the repository root:
+# python -m pip install -r requirements.txt
+# The install below reads all required Python packages from pyproject.toml.
+.
+#
+# Install frontend packages separately from the checked-in pnpm lockfile:
+# cd frontend
+# pnpm install --frozen-lockfile
+# cd ..
+#
+# First-run datasets: python -m sbom_sentinel sync-data
+# Optional features: pip install ".[dev]" for pytest, ".[ml]" for XGBoost,
+# or ".[e2e]" for Playwright. Syft is only needed for CLI SBOM generation.
