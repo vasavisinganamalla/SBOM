@@ -11,7 +11,8 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
-from ..analysis import METHODS
+from ..analysis import METHODS, compare_rankings
+from ..config import DEFAULT_MODEL, DEMO_EVALUATION, DEMO_MODEL
 from ..database.connection import db
 from ..services.scans import analyze_upload, save_scan
 from ..workers.job_queue import enqueue, job_status, store_job
@@ -199,6 +200,15 @@ def scan(scan_id: str):
     return {**json.loads(row["report"]), "status": "completed", "created_at": row["created_at"]}
 
 
+@app.get(PREFIX + "/scans/{scan_id}/ranking-comparison")
+def ranking_comparison(scan_id: str):
+    configured = os.getenv("SENTINEL_MODEL")
+    model = Path(configured) if configured else DEFAULT_MODEL
+    demo = not configured and not model.is_file() and DEMO_MODEL.is_file()
+    findings, model_error = compare_rankings(scan(scan_id)["investigation_queue"], DEMO_MODEL if demo else model)
+    return {"findings": findings, "demo_model": demo, "model_error": model_error}
+
+
 @app.get(PREFIX + "/scans/{scan_id}/labels")
 def export_labels(scan_id: str):
     scan_row = get_row("SELECT project_id, created_at, report FROM scans WHERE id=?", (scan_id,))
@@ -290,6 +300,8 @@ def feedback(finding_id: str, review: Feedback):
 @app.get(PREFIX + "/models/evaluation")
 def model_evaluation():
     path = Path(os.getenv("SENTINEL_EVALUATION", "artifacts/metrics/evaluation.json"))
+    if not path.is_file() and not os.getenv("SENTINEL_MODEL") and not DEFAULT_MODEL.is_file():
+        path = DEMO_EVALUATION
     if not path.is_file():
-        raise HTTPException(404, "No reviewed model evaluation is available")
+        raise HTTPException(404, "No evaluation saved. Run the training and evaluation steps in the README.")
     return json.loads(path.read_bytes())

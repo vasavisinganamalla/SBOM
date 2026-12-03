@@ -3,7 +3,7 @@ from hashlib import sha256
 from uuid import uuid4
 
 from .context import javascript_imports, python_imports
-from .features import FEATURE_SCHEMA_VERSION, build_features
+from .features import FEATURE_SCHEMA_VERSION, build_features, normalize_features
 from .ingestion import ingest
 from .intelligence import match
 from .ranking.baseline import BASELINE_VERSION, URGENT_THRESHOLD, baseline_contributions
@@ -62,6 +62,41 @@ def rank(findings, method="baseline", model_path=None):
     for position, item in enumerate(findings, 1):
         item["rank"] = position
     return findings
+
+
+def compare_rankings(findings, model_path):
+    """Compare methods on the evidence persisted with a completed scan."""
+    comparison = {item["id"]: {} for item in findings}
+    dependencies = [{**item, "features": normalize_features(item.get("features") or {})}
+                    for item in findings if item.get("finding_type") != "source"]
+    model_error = None
+    for method in METHODS:
+        for item in findings:
+            if item.get("finding_type") == "source":
+                comparison[item["id"]][method] = (
+                    {"score": item["priority_score"], "explanation": item["explanation"]}
+                    if method == "baseline" else {"reason": "Source rule only"})
+        if not dependencies:
+            continue
+        try:
+            rows = rank([item.copy() for item in dependencies], method, model_path)
+        except (ValueError, ImportError, OSError, RuntimeError) as error:
+            if method != "ml":
+                raise
+            model_error = str(error) if isinstance(error, ValueError) else "XGBoost could not load locally"
+            for item in dependencies:
+                comparison[item["id"]][method] = {"reason": model_error}
+            continue
+        for item in rows:
+            if method == "cvss" and item["features"]["cvss"] is None:
+                score = {"reason": "No CVSS rating recorded"}
+            elif method == "rank_sum" and not item["explanation"]:
+                score = {"reason": "No repository maintenance evidence recorded"}
+            else:
+                score = {"score": item["priority_score"], "explanation": item["explanation"],
+                         "base_value": item["explanation_base_value"]}
+            comparison[item["id"]][method] = score
+    return comparison, model_error
 
 
 def collect_findings(document, directory, health=None, source=None):

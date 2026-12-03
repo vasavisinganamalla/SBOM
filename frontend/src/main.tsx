@@ -13,7 +13,7 @@ type Finding = {
   reachability: { status: string; symbol_evidence?: { file: string; line: number; symbol: string }[] };
   explanation: Record<string, number>; explanation_base_value: number | null;
   finding_type?: string; reason?: string; fixed_versions: string[]; aliases?: string[];
-  evidence: { provider: string; id?: string; ids?: string[]; source?: string; url?: string;
+  evidence: { provider: string; summary?: string; id?: string; ids?: string[]; source?: string; url?: string;
     updated_at?: string; snapshot_downloaded_at?: string; snapshot_imported_at?: string; snapshot_collected_at?: string }[];
   package_health: Record<string, unknown>;
 };
@@ -25,7 +25,9 @@ type Scan = {
   source_scan?: {files_scanned: number; parse_errors: string[]};
   components: Component[]; graph: GraphData; investigation_queue: Finding[];
 };
-type Evaluation = { scan_groups: number; metrics: Record<string, Record<string, number>> };
+type MethodScore = { score?: number; reason?: string; explanation?: Record<string, number>; base_value?: number | null };
+type Comparison = { findings: Record<string, Record<string, MethodScore>>; demo_model: boolean; model_error?: string };
+type Evaluation = { label_source?: string; scan_groups: number; metrics: Record<string, Record<string, number>> };
 type ScanJob = { id: string; status: 'queued' | 'running' | 'completed' | 'failed'; scan_id: string | null; error: string | null };
 const views = ['Projects', 'Overview', 'SBOM inventory', 'Dependency graph', 'Vulnerabilities', 'Investigation queue', 'Reports', 'Settings', 'Model evaluation'] as const;
 type View = typeof views[number];
@@ -55,26 +57,77 @@ function Evidence({ item }: { item: Finding['evidence'][number] }) {
 
 function Graph({ graph, findings }: { graph: GraphData; findings: Finding[] }) {
   const container = useRef<HTMLDivElement>(null);
+  const [query, setQuery] = useState('');
+  const [visibleCount, setVisibleCount] = useState(0);
+  const [selectedNode, setSelectedNode] = useState('');
+
   useEffect(() => {
     if (!container.current) return;
     const vulnerable = new Set(findings.map(finding => finding.component.ref));
+    const search = query.trim().toLowerCase();
+    const ordered = [...graph.nodes].sort((a, b) =>
+      Number(vulnerable.has(b.id)) - Number(vulnerable.has(a.id)) || Number(b.root) - Number(a.root));
+    const limit = 80;
+    const ids = new Set((search ? ordered.filter(node => node.name.toLowerCase().includes(search)) : ordered)
+      .slice(0, limit).map(node => node.id));
+    if (search && ids.size) {
+      const matches = new Set(ids);
+      for (const {source, target} of graph.edges) {
+        if (ids.size >= limit) break;
+        if (matches.has(source) || matches.has(target)) {
+          ids.add(source);
+          ids.add(target);
+        }
+      }
+    }
+    const nodes = ordered.filter(node => ids.has(node.id));
+    const edges = graph.edges.filter(edge => ids.has(edge.source) && ids.has(edge.target));
+    setVisibleCount(nodes.length);
+    setSelectedNode('');
+    if (!nodes.length) return;
     const chart = cytoscape({
       container: container.current,
       elements: [
-        ...graph.nodes.map(node => ({ data: { id: node.id, label: node.name }, classes: vulnerable.has(node.id) ? 'finding' : node.root ? 'root' : '' })),
-        ...graph.edges.map(edge => ({ data: edge })),
+        ...nodes.map(node => ({ data: { id: `node:${node.id}`, label: node.name },
+          classes: vulnerable.has(node.id) ? 'finding' : node.root ? 'root' : '' })),
+        ...edges.map(({source, target}, index) => ({ data: {
+          id: `edge:${index}`, source: `node:${source}`, target: `node:${target}`,
+        } })),
       ],
-      layout: { name: 'breadthfirst', directed: true, padding: 30 },
+      layout: nodes.length <= 25 && edges.length
+        ? { name: 'breadthfirst', directed: true, padding: 25 }
+        : { name: 'grid', padding: 25 },
       style: [
-        { selector: 'node', style: { label: 'data(label)', 'background-color': '#148382', 'font-size': 10 } },
+        { selector: 'node', style: { label: 'data(label)', 'background-color': '#148382',
+          'font-size': 12, 'text-max-width': '85px', 'text-wrap': 'ellipsis', 'text-margin-y': -4 } },
         { selector: 'node.finding', style: { 'background-color': '#b83e43' } },
         { selector: 'node.root', style: { 'background-color': '#162c42' } },
-        { selector: 'edge', style: { width: 1, 'line-color': '#8096a7', 'target-arrow-color': '#8096a7', 'target-arrow-shape': 'triangle', 'curve-style': 'bezier' } },
+        { selector: 'edge', style: { width: 1, 'line-color': '#8096a7', 'target-arrow-color': '#8096a7',
+          'target-arrow-shape': 'triangle', 'curve-style': 'bezier' } },
       ],
     });
-    return () => chart.destroy();
-  }, [graph, findings]);
-  return <div className="graph" ref={container} role="img" aria-label="Dependency graph. Red nodes have advisory findings." />;
+    chart.on('tap', 'node', event => setSelectedNode(event.target.data('label')));
+    const observer = new ResizeObserver(() => {
+      chart.resize();
+    });
+    observer.observe(container.current);
+    return () => { observer.disconnect(); chart.destroy(); };
+  }, [graph, findings, query]);
+
+  if (!graph.nodes.length || (graph.nodes.every(node => node.root) && !graph.edges.length)) {
+    return <p>No dependency inventory was captured. Rescan with a supported lockfile, pinned requirements, or an SBOM.</p>;
+  }
+  return <>
+    <p>{graph.nodes.length} nodes · {graph.edges.length} recorded links. Red nodes have advisory findings.</p>
+    <label>Find a package in the graph<input type="search" value={query} onChange={event => setQuery(event.target.value)} /></label>
+    <p role="status" className="muted">{query.trim() && !visibleCount ? 'No matching packages.' :
+      `Showing ${visibleCount} of ${graph.nodes.length} nodes. Scroll to zoom and drag to pan.`}</p>
+    {!graph.edges.length && <p>Components are shown without links because the scan recorded no dependency relationships.</p>}
+    {selectedNode && <p>Selected package · <strong>{selectedNode}</strong></p>}
+    <div className="graph-shell" style={{ visibility: visibleCount ? undefined : 'hidden' }}>
+      <div className="graph" ref={container} role="img" aria-label="Dependency graph. Red nodes have advisory findings." />
+    </div>
+  </>;
 }
 
 const iconPaths: Record<string, string> = {
@@ -134,8 +187,8 @@ function includesQuery(values: (string | null | undefined)[], query: string) {
 function Severity({ value }: { value: string }) {
   return <span className={`badge severity-${value.toLowerCase()}`}>{labelCase(value)} severity</span>;
 }
-function FindingDetail({ finding, example, close, save, busy, feedback }: {
-  finding: Finding; example: boolean; close: () => void; save: (event: FormEvent<HTMLFormElement>) => void;
+function FindingDetail({ finding, scores, example, close, save, busy, feedback }: {
+  finding: Finding; scores?: Record<string, MethodScore>; example: boolean; close: () => void; save: (event: FormEvent<HTMLFormElement>) => void;
   busy: boolean; feedback: string;
 }) {
   const review = useRef<HTMLTextAreaElement>(null);
@@ -159,9 +212,23 @@ function FindingDetail({ finding, example, close, save, busy, feedback }: {
         <dl>{finding.explanation_base_value != null && <div><dt>Model base value</dt><dd>{finding.explanation_base_value.toFixed(3)}</dd></div>}
           {Object.entries(finding.explanation).map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value.toFixed(2)}</dd></div>)}</dl>
       </details>
+      {scores && <div className="method-breakdown">{Object.entries(rankers).map(([id, name]) => {
+        const result = scores[id];
+        return <details key={id}>
+          <summary>{name} · {result?.score?.toFixed(2) ?? 'Unavailable'}</summary>
+          {result?.reason && <p>{result.reason}</p>}
+          <dl>{result?.base_value != null && <div><dt>Model base value</dt><dd>{result.base_value.toFixed(3)}</dd></div>}
+            {Object.entries(result?.explanation ?? {}).filter(([, value]) => value !== 0)
+              .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))
+              .map(([feature, value]) => <div key={feature}><dt>{feature}</dt><dd>{value.toFixed(3)}</dd></div>)}
+          </dl>
+        </details>;
+      })}</div>}
     </section>
     <section>
       <h3>{finding.known_exploited ? 'Known exploitation evidence' : 'Advisory evidence'}</h3>
+      {finding.evidence.find(item => item.summary)?.summary && <p>{finding.evidence.find(item => item.summary)?.summary}</p>}
+      {finding.aliases?.length ? <p>Advisory IDs · {finding.aliases.join(', ')}</p> : null}
       {example ? <p>{finding.known_exploited ? 'This example illustrates how a known-exploitation signal appears.' : 'Illustrative advisory used in the example workspace.'}</p> :
         finding.evidence.length ? <ul className="evidence-list">{finding.evidence.map((item, i) => <Evidence item={item} key={i} />)}</ul> :
           <p>Source records are unavailable for this finding.</p>}
@@ -216,7 +283,7 @@ function ProjectHistoryRow({ item, open, busy, reveal, select, remove }: {
   const projectButton = useRef<HTMLButtonElement>(null);
   const deleteButton = useRef<HTMLButtonElement>(null);
 
-  return <div className="project-history-item">
+  return <div className="project-history-line"><div className="project-history-item">
     <button ref={deleteButton} className="project-delete" disabled={busy || !open} tabIndex={open ? 0 : -1}
       aria-hidden={!open} aria-label={`Delete project ${item.name}`} onClick={remove}
       onKeyDown={event => {
@@ -277,7 +344,8 @@ function ProjectHistoryRow({ item, open, busy, reveal, select, remove }: {
       }}>
       <Icon name="folder" /><span>{item.name}</span><Icon name="arrow" />
     </button>
-  </div>;
+  </div><button className="text-button project-actions" disabled={busy}
+    aria-label={`Actions for ${item.name}`} aria-expanded={open} onClick={() => reveal(!open)}>Actions</button></div>;
 }
 
 function App() {
@@ -287,7 +355,8 @@ function App() {
   const [file, setFile] = useState<File>();
   const [folder, setFolder] = useState<Awaited<ReturnType<typeof readProjectFolder>>>([]);
   const [readingFolder, setReadingFolder] = useState(false);
-  const [ranker, setRanker] = useState('baseline');
+  const [comparison, setComparison] = useState<{ scanId: string; data: Comparison }>();
+  const [comparisonError, setComparisonError] = useState('');
   const [scan, setScan] = useState<Scan>();
   const [example, setExample] = useState(false);
   const [selected, setSelected] = useState('');
@@ -338,6 +407,18 @@ function App() {
       setEvaluationMessage('');
     }).catch(failure => setEvaluationMessage(failure.message));
   }, [view]);
+
+  const scanId = example ? undefined : scan?.scan_id;
+  useEffect(() => {
+    setComparisonError('');
+    if (!scanId) return;
+    const controller = new AbortController();
+    api<Comparison>(`/scans/${scanId}/ranking-comparison`, { signal: controller.signal })
+      .then(data => setComparison({ scanId, data }))
+      .catch(failure => { if (!controller.signal.aborted) setComparisonError(failure.message); });
+    return () => controller.abort();
+  }, [scanId]);
+  const scores = comparison?.scanId === scanId ? comparison?.data : undefined;
 
   function show(result?: Scan) {
     setScan(result);
@@ -391,7 +472,6 @@ function App() {
       const body = new FormData();
       if (file) body.append('file', file);
       folder.forEach(item => body.append('files', item.file, item.path));
-      body.append('ranker', ranker);
       const uploaded = await api<{project: Project; job: ScanJob}>('/project-scans', { method: 'POST', body });
       setProjects(current => [...current, uploaded.project]);
       activateProject(uploaded.project.id);
@@ -556,7 +636,7 @@ function App() {
             </div>
             {view === 'Projects' ? <section className="panel project-list">
               {projects.length ? <>
-                <p id="history-swipe-help" className="muted">Swipe a project left to reveal Delete. With a keyboard, focus the project and press Left Arrow.</p>
+                <p id="history-swipe-help" className="muted">Click Actions or swipe a project left to reveal Delete.</p>
                 {projects.map(item => <ProjectHistoryRow key={item.id} item={item} open={revealedProject === item.id}
                   busy={busy} reveal={open => setRevealedProject(open ? item.id : '')}
                   select={() => { setRevealedProject(''); chooseProject(item.id, true); }}
@@ -566,16 +646,16 @@ function App() {
               <div className="actions"><button className="primary" onClick={newScan}>New scan</button>
                 <button className="secondary" onClick={openExample}>Open example</button></div>
             </section> : view === 'Settings' ? <section className="panel">
-              <h3>Scan settings</h3><label>Default ranker for this session<select value={ranker} onChange={event => setRanker(event.target.value)}>
-                {Object.entries(rankers).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
-              </select></label>
+              <h3>Ranking comparison</h3>
+              <p>Every scan compares Weighted baseline, CVSS, Maintenance rank sum, and XGBoost. The investigation queue uses weighted priority and known exploitation to order findings.</p>
               <p className="muted">Scans use intelligence snapshots stored on this machine.</p>
               <button className="secondary" onClick={() => navigate('Model evaluation')}>Model evaluation</button>
             </section> : view === 'Model evaluation' ? <section className="panel">
               {evaluationMessage && <p role="status">{evaluationMessage}</p>}
-              {evaluation && <div className="table"><p>Reviewed scan groups · {evaluation.scan_groups}</p><table>
+              {!evaluation && <p>To generate the local demonstration, install the ML requirements and run <code>python -m sbom_sentinel.demo_model</code> from the repository root, then reopen this page.</p>}
+              {evaluation && <div className="table"><p>{evaluation.label_source === 'synthetic_demo' ? 'Synthetic demo · workflow check only' : 'Human-reviewed evaluation'} · {evaluation.scan_groups} scan groups</p><table>
                 <thead><tr><th>Method</th>{Object.keys(Object.values(evaluation.metrics)[0] ?? {}).map(metric => <th key={metric}>{metric}</th>)}</tr></thead>
-                <tbody>{Object.entries(evaluation.metrics).map(([name, metrics]) => <tr key={name}><td>{name}</td>
+                <tbody>{Object.entries(evaluation.metrics).map(([name, metrics]) => <tr key={name}><td>{rankers[name] ?? name}</td>
                   {Object.keys(Object.values(evaluation.metrics)[0] ?? {}).map(metric => <td key={metric}>{metrics[metric]?.toFixed(3) ?? '—'}</td>)}</tr>)}</tbody>
               </table></div>}
             </section> : !active ? <section className="panel empty">
@@ -586,7 +666,7 @@ function App() {
               <div className="stats">{([['Components', active.summary.total_components], ['Findings', active.summary.total_findings],
                 ['Urgent', active.summary.urgent_findings], ['OSV snapshot coverage', active.summary.components_with_osv_coverage]] as const)
                 .map(([label, value]) => <div className="panel" key={label}><span>{label}</span><strong>{example && label === 'OSV snapshot coverage' ? '—' : value}</strong></div>)}</div>
-              <section className="panel"><h3>Analysis context</h3><p>Ranker · {rankers[active.ranking_method] ?? active.ranking_method}</p>
+              <section className="panel"><h3>Analysis context</h3><p>Saved queue order · {rankers[active.ranking_method] ?? active.ranking_method}</p>
                 {active.coverage_status && <p>Coverage · {{complete_for_inventory: 'All inventory entries covered',
                   partial: 'Partial coverage', no_coverage: 'No scannable inventory or source'}[active.coverage_status]}</p>}
                 <p>Local snapshots · {Object.keys(active.sources).join(', ') || (example ? 'Illustrative example' : 'None loaded')}</p>
@@ -603,7 +683,7 @@ function App() {
                 <a className="secondary" href={`/api/v1/scans/${scan.scan_id}/labels`}>Export reviewed labels</a>
               </div>}
             </section> : view === 'Dependency graph' ? <section className="panel">
-              <p>Red nodes have advisory findings. Scroll to zoom and drag to pan.</p><Graph graph={active.graph} findings={active.investigation_queue} />
+              <Graph key={active.scan_id} graph={active.graph} findings={active.investigation_queue} />
             </section> : view === 'SBOM inventory' ? <section className="table framed"><table><thead><tr>
               <th>Package</th><th>Version</th><th>Depth</th><th>Package URL</th></tr></thead>
               <tbody>{active.components.filter(c => includesQuery([c.name, c.version, c.purl], query)).map(c => <tr key={c.ref}>
@@ -620,13 +700,24 @@ function App() {
                 }} />Urgent only</label>
                 <span className="muted result-count">{queue.length} {queue.length === 1 ? 'finding' : 'findings'}</span>
               </div>
+              {comparisonError && <p role="alert">Could not load ranking comparison. {comparisonError}</p>}
+              {scores?.demo_model && <p className="muted">XGBoost uses a synthetic demo model. Its output is for workflow testing.</p>}
+              {scores?.model_error && <p className="muted">XGBoost unavailable · {scores.model_error}</p>}
               <div className="table framed"><table className="findings">
-                <thead><tr><th>Priority</th><th>Package</th><th>Evidence</th><th>Action</th></tr></thead>
+                <thead><tr><th>Priority</th><th>Package</th><th>Evidence</th>{Object.entries(rankers).map(([id, label]) => <th key={id}>{label}</th>)}<th>Action</th></tr></thead>
                 <tbody>{visible.map(item => <tr key={item.id} className={item.id === finding?.id ? 'selected' : ''}>
-                  <td><strong>{item.rank}</strong><small>{item.priority_score.toFixed(1)}</small></td>
-                  <td><strong>{item.component.name}</strong><small>{item.advisory_id}</small></td>
+                  <td><strong>{item.rank}</strong></td>
+                  <td><strong>{item.component.name}</strong><small>{item.advisory_id}{item.component.version && ` · v${item.component.version}`}</small></td>
                   <td>{item.known_exploited ? 'Known exploitation' : `${labelCase(item.severity)} severity`}
-                    <small>{item.finding_type === 'source' ? 'Static source finding' : reachability[item.reachability.status] ?? labelCase(item.reachability.status)}</small></td>
+                    <small>{item.finding_type === 'source' ? 'Static source finding' : reachability[item.reachability.status] ?? labelCase(item.reachability.status)}</small>
+                    {(item.reason || item.evidence.find(record => record.summary)?.summary) && <small>{item.reason || item.evidence.find(record => record.summary)?.summary}</small>}
+                    {item.fixed_versions.length > 0 && <small>Reported fixes · {item.fixed_versions.join(', ')}</small>}
+                  </td>
+                  {Object.keys(rankers).map(method => {
+                    const score = scores?.findings[item.id]?.[method];
+                    return <td key={method}>{score?.score?.toFixed(2) ?? (example && method === 'baseline'
+                      ? item.priority_score.toFixed(2) : '—')}{score?.reason && <small>{score.reason}</small>}</td>;
+                  })}
                   <td><button className={item.urgent ? 'primary' : 'secondary'} aria-pressed={item.id === finding?.id}
                     onClick={() => {
                       setSelected(item.id); setDetailOpen(true); setFeedback('');
@@ -637,7 +728,7 @@ function App() {
                       });
                     }}>{item.recommended_action}</button></td>
                 </tr>)}
-                  {!queue.length && <tr><td colSpan={4}>{active.investigation_queue.length ? <>
+                  {!queue.length && <tr><td colSpan={8}>{active.investigation_queue.length ? <>
                     <p>No findings match the current filters.</p>
                     <button className="secondary" onClick={() => {
                       setQuery(''); setSeverity(''); setUrgentOnly(false); setPage(0);
@@ -660,7 +751,7 @@ function App() {
             </section>}
           </div>
         </main>
-        {finding && <FindingDetail key={finding.id} finding={finding} example={example} feedback={feedback}
+        {finding && <FindingDetail key={finding.id} finding={finding} scores={scores?.findings[finding.id]} example={example} feedback={feedback}
           close={() => setDetailOpen(false)} save={saveReview} busy={busy} />}
       </div>
     </div>
